@@ -1,30 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M31,63.928c0,0 6.4,-11 12.1,-13.1c7.2,-2.6 26,-1.4 26,-1.4l38.1,38.1L107,108.928l-32,-1L31,63.928z">
+
+    <!-- Central Glowing Pool Light Glow (Radial Gradient) -->
+    <path
+        android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="85.84757"
-                android:endY="92.4963"
-                android:startX="42.9492"
-                android:startY="49.59793"
-                android:type="linear">
-                <item
-                    android:color="#44000000"
-                    android:offset="0.0" />
-                <item
-                    android:color="#00000000"
-                    android:offset="1.0" />
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="26"
+                android:type="radial">
+                <item android:color="#5500E5FF" android:offset="0.0" />
+                <item android:color="#229D4EDD" android:offset="0.6" />
+                <item android:color="#00000000" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
+
+    <!-- Spillway / Weir bar at the top of the waterfall -->
     <path
-        android:fillColor="#FFFFFF"
-        android:fillType="nonZero"
-        android:pathData="M65.3,45.828l3.8,-6.6c0.2,-0.4 0.1,-0.9 -0.3,-1.1c-0.4,-0.2 -0.9,-0.1 -1.1,0.3l-3.9,6.7c-6.3,-2.8 -13.4,-2.8 -19.7,0l-3.9,-6.7c-0.2,-0.4 -0.7,-0.5 -1.1,-0.3C38.8,38.328 38.7,38.828 38.9,39.228l3.8,6.6C36.2,49.428 31.7,56.028 31,63.928h46C76.3,56.028 71.8,49.428 65.3,45.828zM43.4,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2c-0.3,-0.7 -0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C45.3,56.528 44.5,57.328 43.4,57.328L43.4,57.328zM64.6,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2s-0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C66.5,56.528 65.6,57.328 64.6,57.328L64.6,57.328z"
-        android:strokeWidth="1"
-        android:strokeColor="#00000000" />
+        android:pathData="M 34, 32 L 74, 32"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFF" />
+
+    <!-- Left Waterfall Stream (White to Neon Magenta) -->
+    <path
+        android:pathData="M 40,32 C 40,48 36,56 38,70"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="40"
+                android:startY="32"
+                android:endX="38"
+                android:endY="70"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#00E5FF" android:offset="0.6" />
+                <item android:color="#D946EF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Waterfall Stream (White to Neon Purple) -->
+    <path
+        android:pathData="M 54,32 C 54,48 54,56 54,74"
+        android:strokeWidth="5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="54"
+                android:startY="32"
+                android:endX="54"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#00E5FF" android:offset="0.5" />
+                <item android:color="#9D4EDD" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right Waterfall Stream (White to Neon Mint) -->
+    <path
+        android:pathData="M 68,32 C 68,48 72,56 70,70"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="68"
+                android:startY="32"
+                android:endX="70"
+                android:endY="70"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#00E5FF" android:offset="0.6" />
+                <item android:color="#00F5D4" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Splash Droplets at the bottom -->
+    <path android:pathData="M36,73 A 1.5,1.5 0 1,1 35.99,73" android:fillColor="#00E5FF" />
+    <path android:pathData="M45,75 A 1.5,1.5 0 1,1 44.99,75" android:fillColor="#D946EF" />
+    <path android:pathData="M54,79 A 1.5,1.5 0 1,1 53.99,79" android:fillColor="#FFFFFF" />
+    <path android:pathData="M63,75 A 1.5,1.5 0 1,1 62.99,75" android:fillColor="#00F5D4" />
+    <path android:pathData="M72,73 A 1.5,1.5 0 1,1 71.99,73" android:fillColor="#00E5FF" />
+
+    <!-- Wave Ripples at the bottom -->
+    <path
+        android:pathData="M 32,76 C 44,82 64,82 76,76"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#8000F5D4"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M 26,82 C 40,89 68,89 82,82"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#609D4EDD"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M 20,88 C 36,96 72,96 88,88"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#3000E5FF"
+        android:fillColor="#00000000" />
 </vector>

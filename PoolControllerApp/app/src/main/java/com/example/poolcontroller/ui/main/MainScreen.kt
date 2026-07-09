@@ -8,6 +8,12 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +65,12 @@ val LIGHT_MODES = listOf(
     LightModeItem("Recall (Restore Saved Color)", Color(0xFF475569), isShow = false)
 )
 
+val SHOW_SONGS = listOf(
+    "Electric Beat (Fast / Dance)",
+    "Tranquil Oasis (Slow / Ambient)",
+    "Sunset Rhapsody (Mid-tempo / Vibrant)"
+)
+
 data class LightModeItem(val name: String, val color: Color, val isShow: Boolean)
 
 @Composable
@@ -71,12 +83,17 @@ fun MainScreen(
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val fountainStates by viewModel.fountainStates.collectAsStateWithLifecycle()
+    val lightStates by viewModel.lightStates.collectAsStateWithLifecycle()
     val lightPowerState by viewModel.lightPowerState.collectAsStateWithLifecycle()
     val lightMode by viewModel.lightMode.collectAsStateWithLifecycle()
     val isBtEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
+    val showActive by viewModel.showActive.collectAsStateWithLifecycle()
+    val showSong by viewModel.showSong.collectAsStateWithLifecycle()
+    val showVolume by viewModel.showVolume.collectAsStateWithLifecycle()
 
     var showDeviceDropdown by remember { mutableStateOf(false) }
     var showModeDropdown by remember { mutableStateOf(false) }
+    var showSongDropdown by remember { mutableStateOf(false) }
 
     // Bluetooth Permissions Setup
     val bluetoothPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -394,6 +411,74 @@ fun MainScreen(
                 }
             }
 
+            // Light Zones Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(8.dp, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "Light Zones",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextWhite
+                    )
+
+                    val selectedModeItem = LIGHT_MODES.getOrNull(lightMode - 1)
+                    val activeColor = if (lightPowerState) (selectedModeItem?.color ?: PoolPrimary) else PoolPrimary
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            LightControlItem(
+                                name = "Waterfall Top",
+                                isON = lightStates[0],
+                                activeColor = activeColor,
+                                onClick = { viewModel.toggleLight(0) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            LightControlItem(
+                                name = "Waterfall Low",
+                                isON = lightStates[1],
+                                activeColor = activeColor,
+                                onClick = { viewModel.toggleLight(1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            LightControlItem(
+                                name = "Gusher Left",
+                                isON = lightStates[2],
+                                activeColor = activeColor,
+                                onClick = { viewModel.toggleLight(2) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            LightControlItem(
+                                name = "Gusher Right",
+                                isON = lightStates[3],
+                                activeColor = activeColor,
+                                onClick = { viewModel.toggleLight(3) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Lights Panel Card
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -590,6 +675,212 @@ fun MainScreen(
                     }
                 }
             }
+
+            // Musical Lightshow Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(8.dp, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Musical Lightshow",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextWhite
+                            )
+                            Text(
+                                text = "Sync lights to audio tracks",
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
+                        
+                        // Animated visualizer
+                        BouncingMusicVisualizer(isActive = showActive)
+                    }
+
+                    // Song Selection Dropdown
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Select Track",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+
+                        val selectedSongName = SHOW_SONGS.getOrNull(showSong - 1) ?: "Choose a Song"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                .clickable { showSongDropdown = true }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    // Glow dot indicating music active
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(if (showActive) PoolSecondary else PoolAccent)
+                                    )
+                                    Text(
+                                        text = selectedSongName,
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = "Dropdown",
+                                    tint = TextWhite
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showSongDropdown,
+                                onDismissRequest = { showSongDropdown = false },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.85f)
+                                    .background(PoolCardBackground)
+                            ) {
+                                SHOW_SONGS.forEachIndexed { index, songName ->
+                                    val songNum = index + 1
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = songName,
+                                                color = if (showSong == songNum) PoolPrimary else TextWhite,
+                                                fontWeight = if (showSong == songNum) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            showSongDropdown = false
+                                            viewModel.playShow(songNum)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Play/Stop Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (showActive) {
+                            Button(
+                                onClick = { viewModel.stopShow() },
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .shadow(4.dp, RoundedCornerShape(10.dp))
+                            ) {
+                                Text(
+                                    text = "Stop Lightshow",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { viewModel.playShow(showSong) },
+                                colors = ButtonDefaults.buttonColors(containerColor = PoolPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .shadow(4.dp, RoundedCornerShape(10.dp))
+                            ) {
+                                Text(
+                                    text = "Start Lightshow",
+                                    color = Color(0xFF0A0F1D),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // Volume Slider
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Speaker Volume",
+                                color = TextMuted,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "$showVolume / 30",
+                                color = PoolSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🔊",
+                                fontSize = 16.sp
+                            )
+                            Slider(
+                                value = showVolume.toFloat(),
+                                onValueChange = { viewModel.setVolume(it.toInt()) },
+                                valueRange = 0f..30f,
+                                steps = 29,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = PoolPrimary,
+                                    activeTrackColor = PoolPrimary,
+                                    inactiveTrackColor = Color(0xFF1E293B)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -653,6 +944,112 @@ fun FountainControlItem(
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isON) activeColor else TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+fun LightControlItem(
+    name: String,
+    isON: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeGradient = Brush.verticalGradient(
+        colors = listOf(PoolCardBackground, activeColor.copy(alpha = 0.15f))
+    )
+    val inactiveGradient = Brush.verticalGradient(
+        colors = listOf(PoolCardBackground, Color(0xFF0C1322))
+    )
+
+    Box(
+        modifier = modifier
+            .height(90.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isON) activeGradient else inactiveGradient)
+            .border(
+                1.dp,
+                if (isON) activeColor else Color(0xFF1E293B),
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isON) TextWhite else TextMuted
+                )
+                
+                // Status light dot
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isON) activeColor else Color(0xFF475569))
+                        .shadow(if (isON) 6.dp else 0.dp, CircleShape)
+                )
+            }
+
+            Text(
+                text = if (isON) "ACTIVE" else "OFF",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isON) activeColor else TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+fun BouncingMusicVisualizer(isActive: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(30.dp)
+    ) {
+        val barCount = 5
+        val infiniteTransition = rememberInfiniteTransition(label = "Visualizer")
+        
+        for (i in 0 until barCount) {
+            // Each bar has a different anim duration and delay to look organic
+            val duration = 300 + (i * 120)
+            val heightFraction by if (isActive) {
+                infiniteTransition.animateFloat(
+                    initialValue = 0.2f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(duration, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "bar_$i"
+                )
+            } else {
+                remember { mutableStateOf(0.15f) }
+            }
+            
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight(heightFraction)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(PoolPrimary, PoolAccent)
+                        )
+                    )
             )
         }
     }
