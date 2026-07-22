@@ -21,18 +21,9 @@ class PoolViewModel(context: Context) : ViewModel() {
     private val _pairedDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
     val pairedDevices: StateFlow<List<BluetoothDevice>> = _pairedDevices.asStateFlow()
 
-    // Control States
-    private val _fountainStates = MutableStateFlow(booleanArrayOf(false, false, false, false))
+    // Control States (Fire Pit North, Fire Pit South, Fountain, South Gusher, North Gusher)
+    private val _fountainStates = MutableStateFlow(booleanArrayOf(true, true, true, true, true))
     val fountainStates: StateFlow<BooleanArray> = _fountainStates.asStateFlow()
-
-    private val _lightStates = MutableStateFlow(booleanArrayOf(false, false, false, false))
-    val lightStates: StateFlow<BooleanArray> = _lightStates.asStateFlow()
-
-    private val _lightPowerState = MutableStateFlow(false)
-    val lightPowerState: StateFlow<Boolean> = _lightPowerState.asStateFlow()
-
-    private val _lightMode = MutableStateFlow(1)
-    val lightMode: StateFlow<Int> = _lightMode.asStateFlow()
 
     private val _isBluetoothEnabled = MutableStateFlow(false)
     val isBluetoothEnabled: StateFlow<Boolean> = _isBluetoothEnabled.asStateFlow()
@@ -46,6 +37,19 @@ class PoolViewModel(context: Context) : ViewModel() {
 
     private val _showVolume = MutableStateFlow(15)
     val showVolume: StateFlow<Int> = _showVolume.asStateFlow()
+
+    private val _showLoop = MutableStateFlow(true)
+    val showLoop: StateFlow<Boolean> = _showLoop.asStateFlow()
+
+    // Standalone Music Player States
+    private val _isMusicPlaying = MutableStateFlow(false)
+    val isMusicPlaying: StateFlow<Boolean> = _isMusicPlaying.asStateFlow()
+
+    private val _musicTrack = MutableStateFlow(1)
+    val musicTrack: StateFlow<Int> = _musicTrack.asStateFlow()
+
+    private val _isLoopAllSongs = MutableStateFlow(false)
+    val isLoopAllSongs: StateFlow<Boolean> = _isLoopAllSongs.asStateFlow()
 
     init {
         checkBluetoothStatus()
@@ -79,80 +83,30 @@ class PoolViewModel(context: Context) : ViewModel() {
 
     fun toggleFountain(index: Int) {
         val currentStates = _fountainStates.value.clone()
-        val newState = !currentStates[index]
-        val command = "F${index + 1}_${if (newState) "ON" else "OFF"}"
-        
-        // Optimistically update the UI state
-        currentStates[index] = newState
-        _fountainStates.value = currentStates
-        
-        // Send command to ESP32
-        bluetoothManager.send(command)
-    }
-
-    fun toggleLight(index: Int) {
-        val currentStates = _lightStates.value.clone()
-        val newState = !currentStates[index]
-        val command = "L${index + 1}_${if (newState) "ON" else "OFF"}"
-        
-        // Optimistically update the UI state
-        currentStates[index] = newState
-        _lightStates.value = currentStates
-        
-        // Update master power switch state optimistically
-        if (newState) {
-            _lightPowerState.value = true
-        } else {
-            if (currentStates.none { it }) {
-                _lightPowerState.value = false
-            }
-        }
-        
-        // Send command to ESP32
-        bluetoothManager.send(command)
-    }
-
-    fun toggleLightPower() {
-        val newState = !_lightPowerState.value
-        val command = if (newState) "L_ON" else "L_OFF"
-        
-        // Optimistically update UI
-        _lightPowerState.value = newState
-        _lightStates.value = booleanArrayOf(newState, newState, newState, newState)
-        
-        bluetoothManager.send(command)
-    }
-
-    fun setLightMode(mode: Int) {
-        if (mode in 1..14) {
-            val command = "L_MODE_$mode"
+        if (index in currentStates.indices) {
+            val newState = !currentStates[index]
+            val command = "F${index + 1}_${if (newState) "ON" else "OFF"}"
             
-            // Optimistically update UI
-            _lightMode.value = mode
-            _lightPowerState.value = true 
-            _lightStates.value = booleanArrayOf(true, true, true, true)
+            // Optimistically update the UI state
+            currentStates[index] = newState
+            _fountainStates.value = currentStates
             
+            // Send command to ESP32
             bluetoothManager.send(command)
         }
-    }
-
-    fun syncLights() {
-        // Optimistically set to Mode 1 (SAm) and turn power on
-        _lightMode.value = 1
-        _lightPowerState.value = true
-        _lightStates.value = booleanArrayOf(true, true, true, true)
-        
-        bluetoothManager.send("L_SYNC")
     }
 
     fun playShow(songIndex: Int) {
         _showActive.value = true
         _showSong.value = songIndex
+        _isMusicPlaying.value = true
+        _musicTrack.value = songIndex
         bluetoothManager.send("PLAY_SHOW:$songIndex")
     }
 
     fun stopShow() {
         _showActive.value = false
+        _isMusicPlaying.value = false
         bluetoothManager.send("STOP_SHOW")
     }
 
@@ -161,6 +115,54 @@ class PoolViewModel(context: Context) : ViewModel() {
             _showVolume.value = volume
             bluetoothManager.send("SET_VOLUME:$volume")
         }
+    }
+
+    fun toggleShowLoop() {
+        val newState = !_showLoop.value
+        _showLoop.value = newState
+        bluetoothManager.send("SET_LOOP:${if (newState) "1" else "0"}")
+    }
+
+    // DF Music Player Direct Controls
+    fun playMusicTrack(track: Int) {
+        _isMusicPlaying.value = true
+        _musicTrack.value = track
+        _isLoopAllSongs.value = false
+        bluetoothManager.send("MUSIC_PLAY:$track")
+    }
+
+    fun loopAllSongs() {
+        _isMusicPlaying.value = true
+        _musicTrack.value = 0
+        _isLoopAllSongs.value = true
+        bluetoothManager.send("MUSIC_PLAY_ALL_LOOP")
+    }
+
+    fun pauseMusic() {
+        _isMusicPlaying.value = false
+        bluetoothManager.send("MUSIC_PAUSE")
+    }
+
+    fun resumeMusic() {
+        _isMusicPlaying.value = true
+        bluetoothManager.send("MUSIC_RESUME")
+    }
+
+    fun stopMusic() {
+        _isMusicPlaying.value = false
+        bluetoothManager.send("MUSIC_STOP")
+    }
+
+    fun nextMusicTrack() {
+        _isMusicPlaying.value = true
+        if (_musicTrack.value > 0) _musicTrack.value += 1
+        bluetoothManager.send("MUSIC_NEXT")
+    }
+
+    fun prevMusicTrack() {
+        _isMusicPlaying.value = true
+        if (_musicTrack.value > 1) _musicTrack.value -= 1
+        bluetoothManager.send("MUSIC_PREV")
     }
 
     fun refreshStatus() {
@@ -172,41 +174,36 @@ class PoolViewModel(context: Context) : ViewModel() {
             Log.d(TAG, "Parsing message: $msg")
             when {
                 msg.startsWith("STATUS:") -> {
-                    // Format: STATUS:f1,f2,f3,f4,l1,l2,l3,l4,lightPower,lightMode,showActive,showSong,showVolume
+                    // Format: STATUS:f1,f2,f3,f4,f5,showActive,showSong,showVolume,showLoop,isMusicPlaying,musicTrack,isLoopAllSongs
                     val parts = msg.substring(7).split(",")
-                    if (parts.size >= 13) {
+                    if (parts.size >= 9) {
                         val fStates = booleanArrayOf(
                             parts[0] == "1",
                             parts[1] == "1",
                             parts[2] == "1",
-                            parts[3] == "1"
-                        )
-                        val lStates = booleanArrayOf(
-                            parts[4] == "1",
-                            parts[5] == "1",
-                            parts[6] == "1",
-                            parts[7] == "1"
+                            parts[3] == "1",
+                            parts[4] == "1"
                         )
                         _fountainStates.value = fStates
-                        _lightStates.value = lStates
-                        _lightPowerState.value = parts[8] == "1"
-                        _lightMode.value = parts[9].toIntOrNull() ?: 1
-                        _showActive.value = parts[10] == "1"
-                        _showSong.value = parts[11].toIntOrNull() ?: 1
-                        _showVolume.value = parts[12].toIntOrNull() ?: 15
-                    } else if (parts.size >= 6) {
-                        // Legacy/fallback parsing
+                        _showActive.value = parts[5] == "1"
+                        _showSong.value = parts[6].toIntOrNull() ?: 1
+                        _showVolume.value = parts[7].toIntOrNull() ?: 15
+                        _showLoop.value = parts[8] == "1"
+                        
+                        if (parts.size >= 12) {
+                            _isMusicPlaying.value = parts[9] == "1"
+                            _musicTrack.value = parts[10].toIntOrNull() ?: 1
+                            _isLoopAllSongs.value = parts[11] == "1"
+                        }
+                    } else if (parts.size >= 5) {
                         val fStates = booleanArrayOf(
                             parts[0] == "1",
                             parts[1] == "1",
                             parts[2] == "1",
-                            parts[3] == "1"
+                            parts[3] == "1",
+                            if (parts.size > 4) parts[4] == "1" else false
                         )
                         _fountainStates.value = fStates
-                        val lp = parts[4] == "1"
-                        _lightPowerState.value = lp
-                        _lightStates.value = booleanArrayOf(lp, lp, lp, lp)
-                        _lightMode.value = parts[5].toIntOrNull() ?: 1
                     }
                 }
                 msg.startsWith("F1_STATE:") -> {
@@ -221,27 +218,8 @@ class PoolViewModel(context: Context) : ViewModel() {
                 msg.startsWith("F4_STATE:") -> {
                     updateFountainState(3, msg.substring(9) == "1")
                 }
-                msg.startsWith("L1_STATE:") -> {
-                    updateLightState(0, msg.substring(9) == "1")
-                }
-                msg.startsWith("L2_STATE:") -> {
-                    updateLightState(1, msg.substring(9) == "1")
-                }
-                msg.startsWith("L3_STATE:") -> {
-                    updateLightState(2, msg.substring(9) == "1")
-                }
-                msg.startsWith("L4_STATE:") -> {
-                    updateLightState(3, msg.substring(9) == "1")
-                }
-                msg.startsWith("L_STATE:") -> {
-                    val lp = msg.substring(8) == "1"
-                    _lightPowerState.value = lp
-                    _lightStates.value = booleanArrayOf(lp, lp, lp, lp)
-                }
-                msg.startsWith("L_MODE_STATE:") -> {
-                    _lightMode.value = msg.substring(13).toIntOrNull() ?: 1
-                    _lightPowerState.value = true
-                    _lightStates.value = booleanArrayOf(true, true, true, true)
+                msg.startsWith("F5_STATE:") -> {
+                    updateFountainState(4, msg.substring(9) == "1")
                 }
                 msg.startsWith("SHOW_ACTIVE:") -> {
                     _showActive.value = msg.substring(12) == "1"
@@ -252,6 +230,9 @@ class PoolViewModel(context: Context) : ViewModel() {
                 msg.startsWith("SHOW_VOLUME:") -> {
                     _showVolume.value = msg.substring(12).toIntOrNull() ?: 15
                 }
+                msg.startsWith("SHOW_LOOP:") -> {
+                    _showLoop.value = msg.substring(10) == "1"
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing message: ${e.message}", e)
@@ -260,24 +241,9 @@ class PoolViewModel(context: Context) : ViewModel() {
 
     private fun updateFountainState(index: Int, state: Boolean) {
         val currentStates = _fountainStates.value.clone()
-        if (currentStates[index] != state) {
+        if (index in currentStates.indices && currentStates[index] != state) {
             currentStates[index] = state
             _fountainStates.value = currentStates
-        }
-    }
-
-    private fun updateLightState(index: Int, state: Boolean) {
-        val currentStates = _lightStates.value.clone()
-        if (currentStates[index] != state) {
-            currentStates[index] = state
-            _lightStates.value = currentStates
-            if (state) {
-                _lightPowerState.value = true
-            } else {
-                if (currentStates.none { it }) {
-                    _lightPowerState.value = false
-                }
-            }
         }
     }
 

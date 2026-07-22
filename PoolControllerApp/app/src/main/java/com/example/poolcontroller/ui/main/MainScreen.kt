@@ -47,31 +47,23 @@ import com.example.poolcontroller.ConnectionState
 import com.example.poolcontroller.PoolViewModel
 import com.example.poolcontroller.theme.*
 
-// Modes labels and corresponding visual indicator colors
-val LIGHT_MODES = listOf(
-    LightModeItem("SAm Mode (Color Cycle)", Color(0xFF00E5FF), isShow = true),
-    LightModeItem("Party Mode (Rapid Cycle)", Color(0xFFD946EF), isShow = true),
-    LightModeItem("Romance Mode (Slow Cycle)", Color(0xFFF43F5E), isShow = true),
-    LightModeItem("Caribbean Mode (Blue/Green)", Color(0xFF0D9488), isShow = true),
-    LightModeItem("American Mode (Red/White/Blue)", Color(0xFF3B82F6), isShow = true),
-    LightModeItem("California Sunset Mode", Color(0xFFF97316), isShow = true),
-    LightModeItem("Royal Mode (Deep Blue/Purple)", Color(0xFF6366F1), isShow = true),
-    LightModeItem("Fixed Color: Blue", PentairBlue, isShow = false),
-    LightModeItem("Fixed Color: Green", PentairGreen, isShow = false),
-    LightModeItem("Fixed Color: Red", PentairRed, isShow = false),
-    LightModeItem("Fixed Color: White", PentairWhite, isShow = false),
-    LightModeItem("Fixed Color: Magenta", PentairMagenta, isShow = false),
-    LightModeItem("Hold (Save Current Color)", Color(0xFF64748B), isShow = false),
-    LightModeItem("Recall (Restore Saved Color)", Color(0xFF475569), isShow = false)
+// Fountain & Gusher Patterns
+val FOUNTAIN_PATTERNS = listOf(
+    "Alternating Gushers (Energetic)",
+    "Fountain Wave (Ambient)",
+    "Syncopated Pulse (Vibrant)",
+    "Loop All Patterns"
 )
 
-val SHOW_SONGS = listOf(
-    "Electric Beat (Fast / Dance)",
-    "Tranquil Oasis (Slow / Ambient)",
-    "Sunset Rhapsody (Mid-tempo / Vibrant)"
+// DF Music Player Track List
+val DF_MUSIC_TRACKS = listOf(
+    "Loop All Songs",
+    "Track 1",
+    "Track 2",
+    "Track 3",
+    "Track 4",
+    "Track 5"
 )
-
-data class LightModeItem(val name: String, val color: Color, val isShow: Boolean)
 
 @Composable
 fun MainScreen(
@@ -83,17 +75,19 @@ fun MainScreen(
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val fountainStates by viewModel.fountainStates.collectAsStateWithLifecycle()
-    val lightStates by viewModel.lightStates.collectAsStateWithLifecycle()
-    val lightPowerState by viewModel.lightPowerState.collectAsStateWithLifecycle()
-    val lightMode by viewModel.lightMode.collectAsStateWithLifecycle()
     val isBtEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
     val showActive by viewModel.showActive.collectAsStateWithLifecycle()
     val showSong by viewModel.showSong.collectAsStateWithLifecycle()
     val showVolume by viewModel.showVolume.collectAsStateWithLifecycle()
+    val showLoop by viewModel.showLoop.collectAsStateWithLifecycle()
+
+    val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
+    val musicTrack by viewModel.musicTrack.collectAsStateWithLifecycle()
+    val isLoopAllSongs by viewModel.isLoopAllSongs.collectAsStateWithLifecycle()
 
     var showDeviceDropdown by remember { mutableStateOf(false) }
-    var showModeDropdown by remember { mutableStateOf(false) }
     var showSongDropdown by remember { mutableStateOf(false) }
+    var showMusicDropdown by remember { mutableStateOf(false) }
 
     // Bluetooth Permissions Setup
     val bluetoothPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -164,13 +158,13 @@ fun MainScreen(
             ) {
                 Column {
                     Text(
-                        text = "Grandview Waterfall",
+                        text = "Grandview Controller",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = PoolPrimary
                     )
                     Text(
-                        text = "Pool Light & Fountain Control",
+                        text = "Pool Fountain & Fire Control",
                         fontSize = 14.sp,
                         color = TextMuted
                     )
@@ -349,7 +343,7 @@ fun MainScreen(
                 }
             }
 
-            // Fountains Panel Card
+            // Fountains & Fire Pits Controls Panel Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
@@ -362,116 +356,63 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "Fountain Controls",
+                        text = "Fountain & Fire Controls",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextWhite
                     )
 
-                    // 2x2 Grid of Fountain controls
+                    // 5 Control Buttons Layout
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Row 1: Fire Pits (North & South)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             FountainControlItem(
-                                name = "Waterfall",
-                                isON = fountainStates[0],
+                                name = "Fire Pit North",
+                                isON = fountainStates.getOrElse(0) { false },
                                 onClick = { viewModel.toggleFountain(0) },
                                 modifier = Modifier.weight(1f)
                             )
                             FountainControlItem(
-                                name = "Fountain",
-                                isON = fountainStates[1],
+                                name = "Fire Pit South",
+                                isON = fountainStates.getOrElse(1) { false },
                                 onClick = { viewModel.toggleFountain(1) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
 
+                        // Row 2: Fountain
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             FountainControlItem(
-                                name = "Gusher Left",
-                                isON = fountainStates[2],
+                                name = "Fountain",
+                                isON = fountainStates.getOrElse(2) { false },
                                 onClick = { viewModel.toggleFountain(2) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             )
+                        }
+
+                        // Row 3: Gushers (South & North)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             FountainControlItem(
-                                name = "Gusher Right",
-                                isON = fountainStates[3],
+                                name = "South Gusher",
+                                isON = fountainStates.getOrElse(3) { false },
                                 onClick = { viewModel.toggleFountain(3) },
                                 modifier = Modifier.weight(1f)
                             )
-                        }
-                    }
-                }
-            }
-
-            // Light Zones Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = "Light Zones",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextWhite
-                    )
-
-                    val selectedModeItem = LIGHT_MODES.getOrNull(lightMode - 1)
-                    val activeColor = if (lightPowerState) (selectedModeItem?.color ?: PoolPrimary) else PoolPrimary
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            LightControlItem(
-                                name = "Waterfall Top",
-                                isON = lightStates[0],
-                                activeColor = activeColor,
-                                onClick = { viewModel.toggleLight(0) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            LightControlItem(
-                                name = "Waterfall Low",
-                                isON = lightStates[1],
-                                activeColor = activeColor,
-                                onClick = { viewModel.toggleLight(1) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            LightControlItem(
-                                name = "Gusher Left",
-                                isON = lightStates[2],
-                                activeColor = activeColor,
-                                onClick = { viewModel.toggleLight(2) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            LightControlItem(
-                                name = "Gusher Right",
-                                isON = lightStates[3],
-                                activeColor = activeColor,
-                                onClick = { viewModel.toggleLight(3) },
+                            FountainControlItem(
+                                name = "North Gusher",
+                                isON = fountainStates.getOrElse(4) { false },
+                                onClick = { viewModel.toggleFountain(4) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -479,204 +420,7 @@ fun MainScreen(
                 }
             }
 
-            // Lights Panel Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = "Pentair Color Lights",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextWhite
-                    )
-
-                    // Light Power Switch
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0F172A))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text("Main Light Power", color = TextWhite, fontWeight = FontWeight.Medium)
-                            Text(
-                                text = if (lightPowerState) "Power ON" else "Power OFF",
-                                color = if (lightPowerState) PoolSecondary else TextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Switch(
-                            checked = lightPowerState,
-                            onCheckedChange = { viewModel.toggleLightPower() },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = PoolPrimary,
-                                checkedTrackColor = PoolPrimary.copy(alpha = 0.5f)
-                            )
-                        )
-                    }
-
-                    // Light Show Selection Dropdown
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Light Show / Fixed Color",
-                            color = TextMuted,
-                            fontSize = 12.sp
-                        )
-
-                        // Mode Selector Button Box
-                        val selectedModeItem = LIGHT_MODES.getOrNull(lightMode - 1)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                                .clickable { showModeDropdown = true }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    // Visual color indicator dot
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(selectedModeItem?.color ?: PoolPrimary)
-                                    )
-                                    Text(
-                                        text = selectedModeItem?.name ?: "SAm Mode",
-                                        color = TextWhite,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                }
-
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Dropdown",
-                                    tint = TextWhite
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = showModeDropdown,
-                                onDismissRequest = { showModeDropdown = false },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .background(PoolCardBackground)
-                            ) {
-                                LIGHT_MODES.forEachIndexed { index, modeItem ->
-                                    val modeNum = index + 1
-                                    DropdownMenuItem(
-                                        leadingIcon = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(modeItem.color)
-                                            )
-                                        },
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = modeItem.name,
-                                                    color = if (lightMode == modeNum) PoolPrimary else TextWhite,
-                                                    fontWeight = if (lightMode == modeNum) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                                if (modeItem.isShow) {
-                                                    Text(
-                                                        text = "SHOW",
-                                                        fontSize = 9.sp,
-                                                        color = PoolAccent,
-                                                        modifier = Modifier
-                                                            .border(0.5.dp, PoolAccent, RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            showModeDropdown = false
-                                            viewModel.setLightMode(modeNum)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Resync and Note Info Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = { viewModel.syncLights() },
-                            colors = ButtonDefaults.buttonColors(containerColor = PoolCardBackground),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .border(1.dp, PoolAccent, RoundedCornerShape(10.dp))
-                        ) {
-                            Text(
-                                text = "Sync Color Lights",
-                                color = PoolAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "Info",
-                            tint = TextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Sync will cycle lights 14 times to reset alignment to SAm mode.",
-                            color = TextMuted,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp
-                        )
-                    }
-                }
-            }
-
-            // Musical Lightshow Card
+            // Fountain & Gusher Patterns Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
@@ -695,13 +439,13 @@ fun MainScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Musical Lightshow",
+                                text = "Fountain & Gusher Patterns",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextWhite
                             )
                             Text(
-                                text = "Sync lights to audio tracks",
+                                text = "Select dynamic patterns for fountain & gushers",
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -711,17 +455,17 @@ fun MainScreen(
                         BouncingMusicVisualizer(isActive = showActive)
                     }
 
-                    // Song Selection Dropdown
+                    // Pattern Selection Dropdown
                     Column(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Select Track",
+                            text = "Select Pattern",
                             color = TextMuted,
                             fontSize = 12.sp
                         )
 
-                        val selectedSongName = SHOW_SONGS.getOrNull(showSong - 1) ?: "Choose a Song"
+                        val selectedPatternName = FOUNTAIN_PATTERNS.getOrNull(showSong - 1) ?: "Choose a Pattern"
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -742,7 +486,7 @@ fun MainScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    // Glow dot indicating music active
+                                    // Glow dot indicating pattern active
                                     Box(
                                         modifier = Modifier
                                             .size(12.dp)
@@ -750,7 +494,7 @@ fun MainScreen(
                                             .background(if (showActive) PoolSecondary else PoolAccent)
                                     )
                                     Text(
-                                        text = selectedSongName,
+                                        text = selectedPatternName,
                                         color = TextWhite,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 14.sp
@@ -771,12 +515,12 @@ fun MainScreen(
                                     .fillMaxWidth(0.85f)
                                     .background(PoolCardBackground)
                             ) {
-                                SHOW_SONGS.forEachIndexed { index, songName ->
+                                FOUNTAIN_PATTERNS.forEachIndexed { index, patternName ->
                                     val songNum = index + 1
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = songName,
+                                                text = patternName,
                                                 color = if (showSong == songNum) PoolPrimary else TextWhite,
                                                 fontWeight = if (showSong == songNum) FontWeight.Bold else FontWeight.Normal
                                             )
@@ -789,6 +533,44 @@ fun MainScreen(
                                 }
                             }
                         }
+                    }
+
+                    // Loop Option
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0F172A))
+                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                            .clickable { viewModel.toggleShowLoop() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Loop Patterns",
+                                color = TextWhite,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Repeat patterns continuously",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        Switch(
+                            checked = showLoop,
+                            onCheckedChange = { viewModel.toggleShowLoop() },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = PoolPrimary,
+                                checkedTrackColor = PoolPrimary.copy(alpha = 0.4f),
+                                uncheckedThumbColor = Color(0xFF94A3B8),
+                                uncheckedTrackColor = Color(0xFF334155)
+                            )
+                        )
                     }
 
                     // Play/Stop Button
@@ -807,7 +589,7 @@ fun MainScreen(
                                     .shadow(4.dp, RoundedCornerShape(10.dp))
                             ) {
                                 Text(
-                                    text = "Stop Lightshow",
+                                    text = "Stop Pattern",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -824,7 +606,7 @@ fun MainScreen(
                                     .shadow(4.dp, RoundedCornerShape(10.dp))
                             ) {
                                 Text(
-                                    text = "Start Lightshow",
+                                    text = "Start Pattern",
                                     color = Color(0xFF0A0F1D),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -832,52 +614,232 @@ fun MainScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // DF Music SD Card Player Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(8.dp, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "DF Music SD Card Player",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextWhite
+                            )
+                            Text(
+                                text = "Play specific songs or loop all tracks from SD card",
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
+                        
+                        BouncingMusicVisualizer(isActive = isMusicPlaying)
+                    }
+
+                    // Music Selector Dropdown
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Select Track or Loop Mode",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+
+                        val selectedMusicName = if (isLoopAllSongs || musicTrack == 0) {
+                            "Loop All Songs"
+                        } else {
+                            "Track $musicTrack"
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                .clickable { showMusicDropdown = true }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isMusicPlaying) StatusGreen else PoolSecondary)
+                                    )
+                                    Text(
+                                        text = selectedMusicName,
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = "Dropdown",
+                                    tint = TextWhite
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showMusicDropdown,
+                                onDismissRequest = { showMusicDropdown = false },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.85f)
+                                    .background(PoolCardBackground)
+                            ) {
+                                DF_MUSIC_TRACKS.forEachIndexed { index, trackName ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = trackName,
+                                                color = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) PoolPrimary else TextWhite,
+                                                fontWeight = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            showMusicDropdown = false
+                                            if (index == 0) {
+                                                viewModel.loopAllSongs()
+                                            } else {
+                                                viewModel.playMusicTrack(index)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Transport Control Buttons (Prev, Play/Pause, Stop, Next)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.prevMusicTrack() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Prev", fontSize = 12.sp, color = TextWhite)
+                        }
+
+                        if (isMusicPlaying) {
+                            Button(
+                                onClick = { viewModel.pauseMusic() },
+                                colors = ButtonDefaults.buttonColors(containerColor = PoolSecondary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.2f).height(44.dp)
+                            ) {
+                                Text("Pause", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (isLoopAllSongs || musicTrack == 0) {
+                                        viewModel.loopAllSongs()
+                                    } else {
+                                        viewModel.playMusicTrack(musicTrack)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PoolPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.2f).height(44.dp)
+                            ) {
+                                Text("Play", fontSize = 12.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Button(
+                            onClick = { viewModel.stopMusic() },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Stop", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { viewModel.nextMusicTrack() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Next", fontSize = 12.sp, color = TextWhite)
+                        }
+                    }
+
+                    // Loop All Songs Quick Action Button
+                    Button(
+                        onClick = { viewModel.loopAllSongs() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isLoopAllSongs) PoolPrimary else Color(0xFF0F172A)
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .border(1.dp, if (isLoopAllSongs) PoolPrimary else Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = if (isLoopAllSongs) "Looping All Songs Active" else "Loop All Songs Continuous",
+                            fontSize = 13.sp,
+                            color = if (isLoopAllSongs) Color(0xFF0A0F1D) else TextWhite,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
                     // Volume Slider
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Speaker Volume",
-                                color = TextMuted,
-                                fontSize = 12.sp
-                            )
-                            Text(
-                                text = "$showVolume / 30",
-                                color = PoolSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text("DFPlayer Volume", fontSize = 12.sp, color = TextMuted)
+                            Text("$showVolume / 30", fontSize = 12.sp, color = PoolPrimary, fontWeight = FontWeight.Bold)
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "🔊",
-                                fontSize = 16.sp
+                        Slider(
+                            value = showVolume.toFloat(),
+                            onValueChange = { viewModel.setVolume(it.toInt()) },
+                            valueRange = 0f..30f,
+                            steps = 29,
+                            colors = SliderDefaults.colors(
+                                thumbColor = PoolPrimary,
+                                activeTrackColor = PoolPrimary,
+                                inactiveTrackColor = Color(0xFF1E293B)
                             )
-                            Slider(
-                                value = showVolume.toFloat(),
-                                onValueChange = { viewModel.setVolume(it.toInt()) },
-                                valueRange = 0f..30f,
-                                steps = 29,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = PoolPrimary,
-                                    activeTrackColor = PoolPrimary,
-                                    inactiveTrackColor = Color(0xFF1E293B)
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        )
                     }
                 }
             }
@@ -941,70 +903,6 @@ fun FountainControlItem(
 
             Text(
                 text = if (isON) "RUNNING" else "STOPPED",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isON) activeColor else TextMuted
-            )
-        }
-    }
-}
-
-@Composable
-fun LightControlItem(
-    name: String,
-    isON: Boolean,
-    activeColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val activeGradient = Brush.verticalGradient(
-        colors = listOf(PoolCardBackground, activeColor.copy(alpha = 0.15f))
-    )
-    val inactiveGradient = Brush.verticalGradient(
-        colors = listOf(PoolCardBackground, Color(0xFF0C1322))
-    )
-
-    Box(
-        modifier = modifier
-            .height(90.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isON) activeGradient else inactiveGradient)
-            .border(
-                1.dp,
-                if (isON) activeColor else Color(0xFF1E293B),
-                RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(14.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isON) TextWhite else TextMuted
-                )
-                
-                // Status light dot
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (isON) activeColor else Color(0xFF475569))
-                        .shadow(if (isON) 6.dp else 0.dp, CircleShape)
-                )
-            }
-
-            Text(
-                text = if (isON) "ACTIVE" else "OFF",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isON) activeColor else TextMuted

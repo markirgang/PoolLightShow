@@ -1,11 +1,16 @@
 /*
- * ESP32 Pool Light & Fountain Controller
+ * ESP32 Pool Fountain & Fire Controller
  * 
- * Controls 4 fountain relays and 1 pool light relay over Bluetooth.
- * Relays are configured as ACTIVE-HIGH (HIGH = Relay On / Energized).
- * Controls Pentair-compatible lights using power-toggling pulsing.
+ * Controls 5 relays over Bluetooth:
+ * 1. Fire Pit North (Pin 18)
+ * 2. Fire Pit South (Pin 23)
+ * 3. Fountain (Pin 19)
+ * 4. South Gusher (Pin 21)
+ * 5. North Gusher (Pin 22)
  * 
- * Bluetooth Device Name: "Grandview Waterfall"
+ * Relays are configured as NORMALLY-ON at bootup (HIGH = Relay On / Energized).
+ * Fountain and gusher patterns pulse relays OFF to create rhythmic water cuts.
+ * Bluetooth Device Name: "Grandview Controller"
  */
 
 #include "BluetoothSerial.h"
@@ -19,29 +24,20 @@
 BluetoothSerial SerialBT;
 Preferences preferences;
 
-// GPIO Pin Definitions
-const int FOUNTAIN_PINS[4] = {18, 19, 21, 22};
-const int LIGHT_PINS[4] = {23, 25, 26, 27}; // Light Waterfall Top, Light Waterfall Low, Light Gusher Left, Light Gusher Right
+// GPIO Pin Definitions (5 Control Relays)
+// 0: Fire Pit North (Pin 18)
+// 1: Fire Pit South (Pin 23)
+// 2: Fountain (Pin 19)
+// 3: South Gusher (Pin 21)
+// 4: North Gusher (Pin 22)
+const int FOUNTAIN_PINS[5] = {18, 23, 19, 21, 22};
 
 // Active High Relay Logic Definitions
 const int RELAY_ON = HIGH;
 const int RELAY_OFF = LOW;
 
-// Pentair Pulsing Timing (in milliseconds)
-const int PULSE_OFF_TIME = 350; // Delay for power off during pulse
-const int PULSE_ON_TIME = 350;  // Delay for power on during pulse
-const int BOOT_DELAY = 2000;    // Delay to let light stabilize after powering on
-
-// Non-Volatile Storage keys
-const char* PREF_NAMESPACE = "pool_ctrl";
-const char* KEY_LIGHT_STATE = "light_state";   // bool: true = ON, false = OFF
-const char* KEY_LIGHT_MODE = "light_mode";     // int: 1 to 14
-const char* KEY_LIGHT_STATE_PREFIX = "l_state_"; // l_state_0 to l_state_3
-
-// State Variables
-bool lightPowerOn = false;
-bool lightStates[4] = {false, false, false, false};
-int currentLightMode = 1; // Default to Mode 1 (SAm)
+// State Variables (Default ON for all relays)
+bool originalFountainStates[5] = {true, true, true, true, true};
 
 // Musical Lightshow State Variables
 bool showActive = false;
@@ -50,25 +46,12 @@ unsigned long showStartTime = 0;
 unsigned long lastStepTime = 0;
 int showStep = 0;
 int dfplayerVolume = 15; // default 0-30
+bool showLoop = true;   // default to true
 
-// Pentair Mode Names (for Serial Debugging)
-const char* MODE_NAMES[15] = {
-  "None",
-  "SAm Mode (Color Cycle)",     // 1
-  "Party Mode (Rapid Cycle)",   // 2
-  "Romance Mode (Slow Cycle)",  // 3
-  "Caribbean Mode",             // 4
-  "American Mode",              // 5
-  "California Sunset Mode",     // 6
-  "Royal Mode",                 // 7
-  "Blue (Fixed)",               // 8
-  "Green (Fixed)",              // 9
-  "Red (Fixed)",                // 10
-  "White (Fixed)",              // 11
-  "Magenta (Fixed)",            // 12
-  "Hold (Save Color)",          // 13
-  "Recall (Restore Color)"      // 14
-};
+// DF Music Player Standalone State Variables
+bool isMusicPlaying = false;
+int activeMusicTrack = 1; // 1..N or 0 for Loop All
+bool musicLoopAll = false;
 
 // Send command packet to DFPlayer Mini via Serial2
 void sendDFPlayerCommand(uint8_t cmd, uint8_t para1, uint8_t para2) {
@@ -101,57 +84,18 @@ void setup() {
   // Initialize DFPlayer Serial2: 9600 bps, Rx = pin 16, Tx = pin 17
   Serial2.begin(9600, SERIAL_8N1, 16, 17);
   
-  // Initialize Fountain Pins
-  for (int i = 0; i < 4; i++) {
+  // Initialize Control Pins (Normally ON immediately after bootup)
+  for (int i = 0; i < 5; i++) {
     pinMode(FOUNTAIN_PINS[i], OUTPUT);
-    digitalWrite(FOUNTAIN_PINS[i], RELAY_OFF);
+    digitalWrite(FOUNTAIN_PINS[i], RELAY_ON);
   }
-  
-  // Initialize Light Pins
-  for (int i = 0; i < 4; i++) {
-    pinMode(LIGHT_PINS[i], OUTPUT);
-    digitalWrite(LIGHT_PINS[i], RELAY_OFF);
-  }
-  
-  // Initialize Preferences (NVS)
-  preferences.begin(PREF_NAMESPACE, false);
-  lightPowerOn = preferences.getBool(KEY_LIGHT_STATE, false);
-  currentLightMode = preferences.getInt(KEY_LIGHT_MODE, 1);
-  
-  // Load individual light states
-  for (int i = 0; i < 4; i++) {
-    String key = String(KEY_LIGHT_STATE_PREFIX) + String(i);
-    lightStates[i] = preferences.getBool(key.c_str(), false);
-  }
-  
-  // Ensure light mode is bounded
-  if (currentLightMode < 1 || currentLightMode > 14) {
-    currentLightMode = 1;
-  }
-  
-  // Restore Light Relay States
-  for (int i = 0; i < 4; i++) {
-    if (lightStates[i]) {
-      digitalWrite(LIGHT_PINS[i], RELAY_ON);
-      Serial.print("Restored Light ");
-      Serial.print(i + 1);
-      Serial.println(": ON");
-    } else {
-      digitalWrite(LIGHT_PINS[i], RELAY_OFF);
-      Serial.print("Restored Light ");
-      Serial.print(i + 1);
-      Serial.println(": OFF");
-    }
-  }
-  Serial.print("Last Saved Light Mode: ");
-  Serial.println(MODE_NAMES[currentLightMode]);
   
   // Initialize DFPlayer: Set Volume to default (15)
   sendDFPlayerCommand(0x06, 0, dfplayerVolume);
   
   // Initialize Bluetooth Classic
-  SerialBT.begin("Grandview Waterfall");
-  Serial.println("Bluetooth started. Device name is 'Grandview Waterfall'");
+  SerialBT.begin("Grandview Controller");
+  Serial.println("Bluetooth started. Device name is 'Grandview Controller'");
 }
 
 void loop() {
@@ -183,101 +127,156 @@ void updateLightshow() {
 
   unsigned long now = millis();
   
-  // Auto-stop after 180 seconds (3 minutes) to prevent infinite running
-  if (now - showStartTime >= 180000) {
+  // Auto-stop after 180 seconds (3 minutes) to prevent infinite running (except if showLoop is enabled)
+  if (!showLoop && (now - showStartTime >= 180000)) {
     stopLightshow();
     return;
   }
   
-  // Define patterns for each song
+  // Define fountain and gusher patterns (Fountain: index 2, South Gusher: index 3, North Gusher: index 4)
+  // Patterns pulse normally-ON relays OFF to create visual effects, returning to default ON state
   if (activeShow == 1) { 
-    // Song 1: "Electric Beat" (Fast / energetic chase and strobe)
-    unsigned long interval = 200; // Fast 200ms steps
+    // Pattern 1: Alternating Gushers (Energetic)
+    unsigned long interval = 500; // 500ms steps
     if (now - lastStepTime >= interval) {
       lastStepTime = now;
       showStep++;
       
-      int pattern = showStep % 8;
-      if (pattern < 4) {
-        // Chase pattern
-        for (int i = 0; i < 4; i++) {
-          digitalWrite(LIGHT_PINS[i], (i == pattern) ? RELAY_ON : RELAY_OFF);
-        }
-      } else if (pattern == 4 || pattern == 6) {
-        // Alternating pairs
-        digitalWrite(LIGHT_PINS[0], RELAY_ON);
-        digitalWrite(LIGHT_PINS[1], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[2], RELAY_ON);
-        digitalWrite(LIGHT_PINS[3], RELAY_OFF);
-      } else if (pattern == 5 || pattern == 7) {
-        digitalWrite(LIGHT_PINS[0], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[1], RELAY_ON);
-        digitalWrite(LIGHT_PINS[2], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[3], RELAY_ON);
-      }
+      bool leftOff = (showStep % 2 == 0);
+      digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF); // Fountain turned off during gusher pattern
+      digitalWrite(FOUNTAIN_PINS[3], leftOff ? RELAY_OFF : RELAY_ON); // South Gusher pulsed off
+      digitalWrite(FOUNTAIN_PINS[4], !leftOff ? RELAY_OFF : RELAY_ON); // North Gusher pulsed off
     }
   } 
   else if (activeShow == 2) {
-    // Song 2: "Tranquil Oasis" (Slow / breathing wave)
+    // Pattern 2: Fountain Wave (Ambient)
     unsigned long interval = 1200; // Slow 1.2s steps
     if (now - lastStepTime >= interval) {
       lastStepTime = now;
       showStep++;
       
-      int pattern = showStep % 4;
-      if (pattern == 0) {
-        // Waterfalls on, Gushers off
-        digitalWrite(LIGHT_PINS[0], RELAY_ON);
-        digitalWrite(LIGHT_PINS[1], RELAY_ON);
-        digitalWrite(LIGHT_PINS[2], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[3], RELAY_OFF);
-      } else if (pattern == 1) {
-        // All on
-        digitalWrite(LIGHT_PINS[0], RELAY_ON);
-        digitalWrite(LIGHT_PINS[1], RELAY_ON);
-        digitalWrite(LIGHT_PINS[2], RELAY_ON);
-        digitalWrite(LIGHT_PINS[3], RELAY_ON);
-      } else if (pattern == 2) {
-        // Waterfalls off, Gushers on
-        digitalWrite(LIGHT_PINS[0], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[1], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[2], RELAY_ON);
-        digitalWrite(LIGHT_PINS[3], RELAY_ON);
+      int step = showStep % 4;
+      if (step == 0) {
+        // Fountain pulsed OFF, Gushers default ON
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+      } else if (step == 1) {
+        // South Gusher pulsed OFF, others default ON
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+      } else if (step == 2) {
+        // North Gusher pulsed OFF, others default ON
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
       } else {
-        // All off (ambient breathing pause)
-        digitalWrite(LIGHT_PINS[0], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[1], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[2], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[3], RELAY_OFF);
+        // All pulsed OFF
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
       }
     }
   }
   else if (activeShow == 3) {
-    // Song 3: "Sunset Rhapsody" (Mid-tempo / rhythmic bounce)
-    unsigned long interval = 450; // Mid 450ms steps
+    // Pattern 3: Syncopated Pulse (Vibrant)
+    unsigned long interval = 600; // Mid 600ms steps
     if (now - lastStepTime >= interval) {
       lastStepTime = now;
       showStep++;
       
-      int pattern = showStep % 6;
-      if (pattern == 0 || pattern == 3) {
-        // Light Waterfall Top & Light Gusher Left
-        digitalWrite(LIGHT_PINS[0], RELAY_ON);
-        digitalWrite(LIGHT_PINS[1], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[2], RELAY_ON);
-        digitalWrite(LIGHT_PINS[3], RELAY_OFF);
-      } else if (pattern == 1 || pattern == 4) {
-        // Light Waterfall Low & Light Gusher Right
-        digitalWrite(LIGHT_PINS[0], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[1], RELAY_ON);
-        digitalWrite(LIGHT_PINS[2], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[3], RELAY_ON);
+      int step = showStep % 6;
+      if (step == 0) {
+        // Fountain pulsed OFF, Gushers default ON
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+      } else if (step == 1) {
+        // Fountain default ON, Gushers pulsed OFF
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+      } else if (step == 2 || step == 4) {
+        // All default ON (resting state)
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
       } else {
-        // Inside vs Outside
-        digitalWrite(LIGHT_PINS[0], RELAY_OFF);
-        digitalWrite(LIGHT_PINS[1], RELAY_ON);
-        digitalWrite(LIGHT_PINS[2], RELAY_ON);
-        digitalWrite(LIGHT_PINS[3], RELAY_OFF);
+        // All pulsed OFF
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+      }
+    }
+  }
+  else if (activeShow == 4) {
+    // Loop All Patterns: Cycle through pattern 1, 2, and 3 every 30 seconds
+    unsigned long elapsed = (now - showStartTime) / 30000;
+    int patternGroup = elapsed % 3;
+    
+    if (patternGroup == 0) {
+      // Pattern 2 (Fountain Wave)
+      unsigned long interval = 1200;
+      if (now - lastStepTime >= interval) {
+        lastStepTime = now;
+        showStep++;
+        int step = showStep % 4;
+        if (step == 0) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        } else if (step == 1) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        } else if (step == 2) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        } else {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        }
+      }
+    } 
+    else if (patternGroup == 1) {
+      // Pattern 3 (Syncopated Pulse)
+      unsigned long interval = 600;
+      if (now - lastStepTime >= interval) {
+        lastStepTime = now;
+        showStep++;
+        int step = showStep % 6;
+        if (step == 0) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        } else if (step == 1) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        } else if (step == 2 || step == 4) {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        } else {
+          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        }
+      }
+    } 
+    else {
+      // Pattern 1 (Alternating Gushers)
+      unsigned long interval = 500;
+      if (now - lastStepTime >= interval) {
+        lastStepTime = now;
+        showStep++;
+        bool leftOff = (showStep % 2 == 0);
+        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], leftOff ? RELAY_OFF : RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], !leftOff ? RELAY_OFF : RELAY_ON);
       }
     }
   }
@@ -286,14 +285,15 @@ void updateLightshow() {
 void stopLightshow() {
   showActive = false;
   activeShow = 0;
+  isMusicPlaying = false;
   sendDFPlayerCommand(0x16, 0, 0); // Send stop command to DFPlayer
   
-  // Restore individual light relay states
-  for (int i = 0; i < 4; i++) {
-    digitalWrite(LIGHT_PINS[i], lightStates[i] ? RELAY_ON : RELAY_OFF);
+  // Restore individual fountain & gusher relay states (indices 2, 3, 4)
+  for (int i = 2; i < 5; i++) {
+    digitalWrite(FOUNTAIN_PINS[i], originalFountainStates[i] ? RELAY_ON : RELAY_OFF);
   }
   
-  Serial.println("Musical Lightshow stopped. Restored light states.");
+  Serial.println("Fountain & Gusher pattern stopped. Restored fountain states.");
   sendStatus();
 }
 
@@ -301,114 +301,125 @@ void handleCommand(String cmd) {
   Serial.print("Received command: ");
   Serial.println(cmd);
   
-  // Parse Fountain commands
+  // Parse Relay commands
   if (cmd == "F1_ON") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
-    Serial.println("Waterfall -> ON");
+    Serial.println("Fire Pit North -> ON");
     SerialBT.println("F1_STATE:1");
   } else if (cmd == "F1_OFF") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_OFF);
-    Serial.println("Waterfall -> OFF");
+    Serial.println("Fire Pit North -> OFF");
     SerialBT.println("F1_STATE:0");
   } 
   else if (cmd == "F2_ON") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
-    Serial.println("Fountain -> ON");
+    Serial.println("Fire Pit South -> ON");
     SerialBT.println("F2_STATE:1");
   } else if (cmd == "F2_OFF") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_OFF);
-    Serial.println("Fountain -> OFF");
+    Serial.println("Fire Pit South -> OFF");
     SerialBT.println("F2_STATE:0");
-  } 
+  }
   else if (cmd == "F3_ON") {
+    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-    Serial.println("Gusher Left -> ON");
+    Serial.println("Fountain -> ON");
     SerialBT.println("F3_STATE:1");
   } else if (cmd == "F3_OFF") {
+    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-    Serial.println("Gusher Left -> OFF");
+    Serial.println("Fountain -> OFF");
     SerialBT.println("F3_STATE:0");
   } 
   else if (cmd == "F4_ON") {
+    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-    Serial.println("Gusher Right -> ON");
+    Serial.println("South Gusher -> ON");
     SerialBT.println("F4_STATE:1");
   } else if (cmd == "F4_OFF") {
+    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-    Serial.println("Gusher Right -> OFF");
+    Serial.println("South Gusher -> OFF");
     SerialBT.println("F4_STATE:0");
   } 
-  
-  // Parse Individual Light Relay commands
-  else if (cmd == "L1_ON") {
-    setIndividualLight(0, true);
-  } else if (cmd == "L1_OFF") {
-    setIndividualLight(0, false);
-  }
-  else if (cmd == "L2_ON") {
-    setIndividualLight(1, true);
-  } else if (cmd == "L2_OFF") {
-    setIndividualLight(1, false);
-  }
-  else if (cmd == "L3_ON") {
-    setIndividualLight(2, true);
-  } else if (cmd == "L3_OFF") {
-    setIndividualLight(2, false);
-  }
-  else if (cmd == "L4_ON") {
-    setIndividualLight(3, true);
-  } else if (cmd == "L4_OFF") {
-    setIndividualLight(3, false);
-  }
-  
-  // Parse Master Light commands
-  else if (cmd == "L_ON") {
-    setLightPower(true);
-    sendStatus();
-  } else if (cmd == "L_OFF") {
-    setLightPower(false);
-    sendStatus();
-  } 
-  else if (cmd.startsWith("L_MODE_")) {
-    int targetMode = cmd.substring(7).toInt();
-    if (targetMode >= 1 && targetMode <= 14) {
-      setLightMode(targetMode);
-      sendStatus();
-    } else {
-      Serial.println("Error: Invalid Light Mode");
-    }
-  } 
-  else if (cmd == "L_SYNC") {
-    syncLights();
-    sendStatus();
+  else if (cmd == "F5_ON") {
+    if (showActive) stopLightshow();
+    digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+    Serial.println("North Gusher -> ON");
+    SerialBT.println("F5_STATE:1");
+  } else if (cmd == "F5_OFF") {
+    if (showActive) stopLightshow();
+    digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+    Serial.println("North Gusher -> OFF");
+    SerialBT.println("F5_STATE:0");
   }
   
   // Parse Musical Lightshow commands
   else if (cmd.startsWith("PLAY_SHOW:")) {
     int songIndex = cmd.substring(10).toInt();
-    if (songIndex >= 1 && songIndex <= 3) {
+    if (songIndex >= 1 && songIndex <= 4) {
       // If a show is already active, stop it first
       if (showActive) {
         sendDFPlayerCommand(0x16, 0, 0);
         delay(100);
       }
       
+      // Store original fountain states so we can restore them when the pattern stops
+      for (int i = 0; i < 5; i++) {
+        originalFountainStates[i] = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
+      }
+      
       showActive = true;
       activeShow = songIndex;
+      isMusicPlaying = true;
+      activeMusicTrack = songIndex;
       showStartTime = millis();
       lastStepTime = 0;
       showStep = 0;
       
       // Start track on DFPlayer
-      sendDFPlayerCommand(0x12, 0, songIndex);
+      if (songIndex == 4) {
+        musicLoopAll = true;
+        sendDFPlayerCommand(0x11, 0, 1);
+      } else {
+        musicLoopAll = false;
+        if (showLoop) {
+          sendDFPlayerCommand(0x08, 0, 2);
+          delay(100);
+          sendDFPlayerCommand(0x12, 0, songIndex);
+        } else {
+          sendDFPlayerCommand(0x11, 0, 0);
+          delay(100);
+          sendDFPlayerCommand(0x12, 0, songIndex);
+        }
+      }
       
-      Serial.print("Started Musical Lightshow for song: ");
+      Serial.print("Started Fountain Pattern for mode: ");
       Serial.println(songIndex);
       sendStatus();
     }
   }
   else if (cmd == "STOP_SHOW") {
     stopLightshow();
+  }
+  else if (cmd.startsWith("SET_LOOP:")) {
+    int val = cmd.substring(9).toInt();
+    showLoop = (val == 1);
+    Serial.print("Loop playback -> ");
+    Serial.println(showLoop ? "ON" : "OFF");
+    
+    if (showActive) {
+      if (activeShow == 4) {
+        sendDFPlayerCommand(0x11, 0, showLoop ? 1 : 0);
+      } else {
+        if (showLoop) {
+          sendDFPlayerCommand(0x08, 0, 2);
+        } else {
+          sendDFPlayerCommand(0x11, 0, 0);
+        }
+      }
+    }
+    sendStatus();
   }
   else if (cmd.startsWith("SET_VOLUME:")) {
     int vol = cmd.substring(11).toInt();
@@ -418,182 +429,85 @@ void handleCommand(String cmd) {
       sendStatus();
     }
   }
+
+  // Parse Direct DFPlayer Music SD Card Player commands
+  else if (cmd.startsWith("MUSIC_PLAY:")) {
+    int track = cmd.substring(11).toInt();
+    if (track >= 1) {
+      activeMusicTrack = track;
+      isMusicPlaying = true;
+      musicLoopAll = false;
+      sendDFPlayerCommand(0x12, 0, track); // Play track by index
+      Serial.print("DFPlayer Playing Track: ");
+      Serial.println(track);
+      sendStatus();
+    }
+  }
+  else if (cmd == "MUSIC_PLAY_ALL_LOOP") {
+    isMusicPlaying = true;
+    musicLoopAll = true;
+    activeMusicTrack = 0; // 0 indicates Loop All Songs
+    sendDFPlayerCommand(0x11, 0, 1); // Loop all playback
+    Serial.println("DFPlayer Looping All Songs");
+    sendStatus();
+  }
+  else if (cmd == "MUSIC_PAUSE") {
+    isMusicPlaying = false;
+    sendDFPlayerCommand(0x0E, 0, 0); // Pause
+    Serial.println("DFPlayer Paused");
+    sendStatus();
+  }
+  else if (cmd == "MUSIC_RESUME") {
+    isMusicPlaying = true;
+    sendDFPlayerCommand(0x0D, 0, 0); // Resume
+    Serial.println("DFPlayer Resumed");
+    sendStatus();
+  }
+  else if (cmd == "MUSIC_STOP") {
+    isMusicPlaying = false;
+    sendDFPlayerCommand(0x16, 0, 0); // Stop
+    Serial.println("DFPlayer Stopped");
+    sendStatus();
+  }
+  else if (cmd == "MUSIC_NEXT") {
+    isMusicPlaying = true;
+    sendDFPlayerCommand(0x01, 0, 0); // Next Track
+    if (activeMusicTrack > 0) activeMusicTrack++;
+    Serial.println("DFPlayer Next Track");
+    sendStatus();
+  }
+  else if (cmd == "MUSIC_PREV") {
+    isMusicPlaying = true;
+    sendDFPlayerCommand(0x02, 0, 0); // Prev Track
+    if (activeMusicTrack > 1) activeMusicTrack--;
+    Serial.println("DFPlayer Previous Track");
+    sendStatus();
+  }
   
-  // Query status command (for app initialization)
+  // Query status command
   else if (cmd == "QUERY_STATUS") {
     sendStatus();
   }
 }
 
-void setIndividualLight(int index, bool turnOn) {
-  if (index < 0 || index >= 4) return;
-  
-  lightStates[index] = turnOn;
-  digitalWrite(LIGHT_PINS[index], turnOn ? RELAY_ON : RELAY_OFF);
-  
-  // Save state
-  String key = String(KEY_LIGHT_STATE_PREFIX) + String(index);
-  preferences.putBool(key.c_str(), turnOn);
-  
-  // If we turned ON a light, set lightPowerOn to true
-  if (turnOn) {
-    lightPowerOn = true;
-    preferences.putBool(KEY_LIGHT_STATE, true);
-  } else {
-    // If all lights are off, set lightPowerOn to false
-    bool anyOn = false;
-    for (int i = 0; i < 4; i++) {
-      if (lightStates[i]) anyOn = true;
-    }
-    if (!anyOn) {
-      lightPowerOn = false;
-      preferences.putBool(KEY_LIGHT_STATE, false);
-    }
-  }
-  
-  Serial.print("Light ");
-  Serial.print(index + 1);
-  Serial.println(turnOn ? " -> ON" : " -> OFF");
-  
-  // Send state feedback to BT
-  SerialBT.print("L");
-  SerialBT.print(index + 1);
-  SerialBT.print("_STATE:");
-  SerialBT.println(turnOn ? "1" : "0");
-}
-
-void setLightPower(bool turnOn) {
-  lightPowerOn = turnOn;
-  for (int i = 0; i < 4; i++) {
-    lightStates[i] = turnOn;
-    digitalWrite(LIGHT_PINS[i], turnOn ? RELAY_ON : RELAY_OFF);
-    String key = String(KEY_LIGHT_STATE_PREFIX) + String(i);
-    preferences.putBool(key.c_str(), turnOn);
-  }
-  preferences.putBool(KEY_LIGHT_STATE, lightPowerOn);
-  Serial.print("Master Lights Powered -> ");
-  Serial.println(turnOn ? "ON" : "OFF");
-}
-
-void pulseRelay(int count) {
-  if (count <= 0) return;
-  
-  Serial.print("Pulsing light relays ");
-  Serial.print(count);
-  Serial.println(" times...");
-  
-  // Check if any light was off. If so, power them all on first and wait
-  bool allOn = true;
-  for (int i = 0; i < 4; i++) {
-    if (!lightStates[i]) allOn = false;
-  }
-  if (!allOn) {
-    setLightPower(true);
-    delay(BOOT_DELAY);
-  }
-  
-  for (int i = 0; i < count; i++) {
-    Serial.print("Pulse ");
-    Serial.print(i + 1);
-    Serial.println("...");
-    
-    // Interrupt power to all 4 relays
-    for (int j = 0; j < 4; j++) {
-      digitalWrite(LIGHT_PINS[j], RELAY_OFF);
-    }
-    delay(PULSE_OFF_TIME);
-    
-    // Re-apply power to all 4 relays
-    for (int j = 0; j < 4; j++) {
-      digitalWrite(LIGHT_PINS[j], RELAY_ON);
-    }
-    delay(PULSE_ON_TIME);
-  }
-  
-  Serial.println("Pulsing completed.");
-}
-
-void setLightMode(int targetMode) {
-  Serial.print("Changing light show from: ");
-  Serial.print(MODE_NAMES[currentLightMode]);
-  Serial.print(" -> To: ");
-  Serial.println(MODE_NAMES[targetMode]);
-  
-  // Calculate shortest pulse path in 14-mode wrap-around protocol
-  int pulsesNeeded = 0;
-  if (targetMode >= currentLightMode) {
-    pulsesNeeded = targetMode - currentLightMode;
-  } else {
-    // If wrapping around: e.g. from 5 to 2: 14 - (5 - 2) = 11 pulses
-    pulsesNeeded = 14 - (currentLightMode - targetMode);
-  }
-  
-  if (pulsesNeeded > 0) {
-    pulseRelay(pulsesNeeded);
-  } else {
-    Serial.println("Already in target mode.");
-    // If power was off but mode is the same, just power on all lights
-    bool allOn = true;
-    for (int i = 0; i < 4; i++) {
-      if (!lightStates[i]) allOn = false;
-    }
-    if (!allOn) {
-      setLightPower(true);
-    }
-  }
-  
-  currentLightMode = targetMode;
-  preferences.putInt(KEY_LIGHT_MODE, currentLightMode);
-  
-  // Force all individual light states to true since we powered them on
-  for (int i = 0; i < 4; i++) {
-    lightStates[i] = true;
-    String key = String(KEY_LIGHT_STATE_PREFIX) + String(i);
-    preferences.putBool(key.c_str(), true);
-  }
-  lightPowerOn = true;
-  preferences.putBool(KEY_LIGHT_STATE, lightPowerOn);
-}
-
-void syncLights() {
-  Serial.println("Executing 14-pulse Synchronization sequence...");
-  // 14 pulses resets Pentair compatible lights to Mode 1 (SAm Mode)
-  pulseRelay(14);
-  
-  currentLightMode = 1;
-  preferences.putInt(KEY_LIGHT_MODE, currentLightMode);
-  
-  for (int i = 0; i < 4; i++) {
-    lightStates[i] = true;
-    String key = String(KEY_LIGHT_STATE_PREFIX) + String(i);
-    preferences.putBool(key.c_str(), true);
-  }
-  lightPowerOn = true;
-  preferences.putBool(KEY_LIGHT_STATE, lightPowerOn);
-  
-  Serial.println("Lights synchronized to Mode 1 (SAm Mode).");
-}
-
 void sendStatus() {
   // Sends current state of all controls to app
   String status = "STATUS:";
-  // Fountains f1,f2,f3,f4
+  // Controls f1,f2,f3,f4,f5
   status += String(digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[2]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[3]) == RELAY_ON ? "1" : "0") + ",";
-  // Lights l1,l2,l3,l4
-  status += String(lightStates[0] ? "1" : "0") + ",";
-  status += String(lightStates[1] ? "1" : "0") + ",";
-  status += String(lightStates[2] ? "1" : "0") + ",";
-  status += String(lightStates[3] ? "1" : "0") + ",";
-  // Master light states
-  status += String(lightPowerOn ? "1" : "0") + ",";
-  status += String(currentLightMode) + ",";
-  // Musical lightshow states
+  status += String(digitalRead(FOUNTAIN_PINS[4]) == RELAY_ON ? "1" : "0") + ",";
+  // Pattern states
   status += String(showActive ? "1" : "0") + ",";
   status += String(activeShow) + ",";
-  status += String(dfplayerVolume);
+  status += String(dfplayerVolume) + ",";
+  status += String(showLoop ? "1" : "0") + ",";
+  // Music Player Standalone states
+  status += String(isMusicPlaying ? "1" : "0") + ",";
+  status += String(activeMusicTrack) + ",";
+  status += String(musicLoopAll ? "1" : "0");
   
   SerialBT.println(status);
   Serial.print("Sent status: ");
