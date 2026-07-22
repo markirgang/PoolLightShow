@@ -343,6 +343,233 @@ fun MainScreen(
                 }
             }
 
+            // DF Music SD Card Player Card (Prominently at the top)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(8.dp, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "DF Music SD Card Player",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextWhite
+                            )
+                            Text(
+                                text = "Play specific songs or loop all tracks from SD card",
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
+                        
+                        BouncingMusicVisualizer(isActive = isMusicPlaying)
+                    }
+
+                    // Music Selector Dropdown
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Select Track or Loop Mode",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+
+                        val selectedMusicName = if (isLoopAllSongs || musicTrack == 0) {
+                            "Loop All Songs"
+                        } else {
+                            "Track $musicTrack"
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                .clickable { showMusicDropdown = true }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isMusicPlaying) StatusGreen else PoolSecondary)
+                                    )
+                                    Text(
+                                        text = selectedMusicName,
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = "Dropdown",
+                                    tint = TextWhite
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showMusicDropdown,
+                                onDismissRequest = { showMusicDropdown = false },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.85f)
+                                    .background(PoolCardBackground)
+                            ) {
+                                DF_MUSIC_TRACKS.forEachIndexed { index, trackName ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = trackName,
+                                                color = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) PoolPrimary else TextWhite,
+                                                fontWeight = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            showMusicDropdown = false
+                                            if (index == 0) {
+                                                viewModel.loopAllSongs()
+                                            } else {
+                                                viewModel.playMusicTrack(index)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Transport Control Buttons (Prev, Play/Pause, Stop, Next)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.prevMusicTrack() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Prev", fontSize = 12.sp, color = TextWhite)
+                        }
+
+                        if (isMusicPlaying) {
+                            Button(
+                                onClick = { viewModel.pauseMusic() },
+                                colors = ButtonDefaults.buttonColors(containerColor = PoolSecondary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.2f).height(44.dp)
+                            ) {
+                                Text("Pause", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (isLoopAllSongs || musicTrack == 0) {
+                                        viewModel.loopAllSongs()
+                                    } else {
+                                        viewModel.playMusicTrack(musicTrack)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PoolPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.2f).height(44.dp)
+                            ) {
+                                Text("Play", fontSize = 12.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Button(
+                            onClick = { viewModel.stopMusic() },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Stop", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { viewModel.nextMusicTrack() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Next", fontSize = 12.sp, color = TextWhite)
+                        }
+                    }
+
+                    // Loop All Songs Quick Action Button
+                    Button(
+                        onClick = { viewModel.loopAllSongs() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isLoopAllSongs) PoolPrimary else Color(0xFF0F172A)
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .border(1.dp, if (isLoopAllSongs) PoolPrimary else Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = if (isLoopAllSongs) "Looping All Songs Active" else "Loop All Songs Continuous",
+                            fontSize = 13.sp,
+                            color = if (isLoopAllSongs) Color(0xFF0A0F1D) else TextWhite,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // Volume Slider
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("DFPlayer Volume", fontSize = 12.sp, color = TextMuted)
+                            Text("$showVolume / 30", fontSize = 12.sp, color = PoolPrimary, fontWeight = FontWeight.Bold)
+                        }
+
+                        Slider(
+                            value = showVolume.toFloat(),
+                            onValueChange = { viewModel.setVolume(it.toInt()) },
+                            valueRange = 0f..30f,
+                            steps = 29,
+                            colors = SliderDefaults.colors(
+                                thumbColor = PoolPrimary,
+                                activeTrackColor = PoolPrimary,
+                                inactiveTrackColor = Color(0xFF1E293B)
+                            )
+                        )
+                    }
+                }
+            }
+
             // Fountains & Fire Pits Controls Panel Card
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -613,233 +840,6 @@ fun MainScreen(
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            // DF Music SD Card Player Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "DF Music SD Card Player",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextWhite
-                            )
-                            Text(
-                                text = "Play specific songs or loop all tracks from SD card",
-                                fontSize = 12.sp,
-                                color = TextMuted
-                            )
-                        }
-                        
-                        BouncingMusicVisualizer(isActive = isMusicPlaying)
-                    }
-
-                    // Music Selector Dropdown
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Select Track or Loop Mode",
-                            color = TextMuted,
-                            fontSize = 12.sp
-                        )
-
-                        val selectedMusicName = if (isLoopAllSongs || musicTrack == 0) {
-                            "Loop All Songs"
-                        } else {
-                            "Track $musicTrack"
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                                .clickable { showMusicDropdown = true }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isMusicPlaying) StatusGreen else PoolSecondary)
-                                    )
-                                    Text(
-                                        text = selectedMusicName,
-                                        color = TextWhite,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                }
-
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Dropdown",
-                                    tint = TextWhite
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = showMusicDropdown,
-                                onDismissRequest = { showMusicDropdown = false },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .background(PoolCardBackground)
-                            ) {
-                                DF_MUSIC_TRACKS.forEachIndexed { index, trackName ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = trackName,
-                                                color = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) PoolPrimary else TextWhite,
-                                                fontWeight = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        onClick = {
-                                            showMusicDropdown = false
-                                            if (index == 0) {
-                                                viewModel.loopAllSongs()
-                                            } else {
-                                                viewModel.playMusicTrack(index)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Transport Control Buttons (Prev, Play/Pause, Stop, Next)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.prevMusicTrack() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Text("Prev", fontSize = 12.sp, color = TextWhite)
-                        }
-
-                        if (isMusicPlaying) {
-                            Button(
-                                onClick = { viewModel.pauseMusic() },
-                                colors = ButtonDefaults.buttonColors(containerColor = PoolSecondary),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1.2f).height(44.dp)
-                            ) {
-                                Text("Pause", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    if (isLoopAllSongs || musicTrack == 0) {
-                                        viewModel.loopAllSongs()
-                                    } else {
-                                        viewModel.playMusicTrack(musicTrack)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = PoolPrimary),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1.2f).height(44.dp)
-                            ) {
-                                Text("Play", fontSize = 12.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Button(
-                            onClick = { viewModel.stopMusic() },
-                            colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Text("Stop", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-
-                        Button(
-                            onClick = { viewModel.nextMusicTrack() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Text("Next", fontSize = 12.sp, color = TextWhite)
-                        }
-                    }
-
-                    // Loop All Songs Quick Action Button
-                    Button(
-                        onClick = { viewModel.loopAllSongs() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isLoopAllSongs) PoolPrimary else Color(0xFF0F172A)
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .border(1.dp, if (isLoopAllSongs) PoolPrimary else Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                    ) {
-                        Text(
-                            text = if (isLoopAllSongs) "Looping All Songs Active" else "Loop All Songs Continuous",
-                            fontSize = 13.sp,
-                            color = if (isLoopAllSongs) Color(0xFF0A0F1D) else TextWhite,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    // Volume Slider
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("DFPlayer Volume", fontSize = 12.sp, color = TextMuted)
-                            Text("$showVolume / 30", fontSize = 12.sp, color = PoolPrimary, fontWeight = FontWeight.Bold)
-                        }
-
-                        Slider(
-                            value = showVolume.toFloat(),
-                            onValueChange = { viewModel.setVolume(it.toInt()) },
-                            valueRange = 0f..30f,
-                            steps = 29,
-                            colors = SliderDefaults.colors(
-                                thumbColor = PoolPrimary,
-                                activeTrackColor = PoolPrimary,
-                                inactiveTrackColor = Color(0xFF1E293B)
-                            )
-                        )
                     }
                 }
             }
