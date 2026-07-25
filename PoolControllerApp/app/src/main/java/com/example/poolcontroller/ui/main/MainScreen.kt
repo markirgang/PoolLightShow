@@ -158,7 +158,7 @@ fun MainScreen(
             ) {
                 Column {
                     Text(
-                        text = "Grandview Controller",
+                        text = "Grandview Waterfall",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = PoolPrimary
@@ -589,39 +589,45 @@ fun MainScreen(
                         color = TextWhite
                     )
 
-                    // 5 Control Buttons Layout
+                    // 6 Control Buttons Layout
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Row 1: Fire Pits (North & South)
+                        // Row 1: Fire Pit & Fire Pit Spillway
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             FountainControlItem(
-                                name = "Fire Pit North",
+                                name = "Fire Pit",
                                 isON = fountainStates.getOrElse(0) { false },
                                 onClick = { viewModel.toggleFountain(0) },
                                 modifier = Modifier.weight(1f)
                             )
                             FountainControlItem(
-                                name = "Fire Pit South",
+                                name = "Fire Pit Spillway",
                                 isON = fountainStates.getOrElse(1) { false },
                                 onClick = { viewModel.toggleFountain(1) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
 
-                        // Row 2: Fountain
+                        // Row 2: Fire Pit Light & Fountain
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             FountainControlItem(
-                                name = "Fountain",
+                                name = "Fire Pit Light",
                                 isON = fountainStates.getOrElse(2) { false },
                                 onClick = { viewModel.toggleFountain(2) },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f)
+                            )
+                            FountainControlItem(
+                                name = "Fountain",
+                                isON = fountainStates.getOrElse(3) { false },
+                                onClick = { viewModel.toggleFountain(3) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
 
@@ -632,14 +638,14 @@ fun MainScreen(
                         ) {
                             FountainControlItem(
                                 name = "South Gusher",
-                                isON = fountainStates.getOrElse(3) { false },
-                                onClick = { viewModel.toggleFountain(3) },
+                                isON = fountainStates.getOrElse(4) { false },
+                                onClick = { viewModel.toggleFountain(4) },
                                 modifier = Modifier.weight(1f)
                             )
                             FountainControlItem(
                                 name = "North Gusher",
-                                isON = fountainStates.getOrElse(4) { false },
-                                onClick = { viewModel.toggleFountain(4) },
+                                isON = fountainStates.getOrElse(5) { false },
+                                onClick = { viewModel.toggleFountain(5) },
                                 modifier = Modifier.weight(1f)
                             )
                         }

@@ -1,16 +1,17 @@
 /*
  * ESP32 Pool Fountain & Fire Controller
  * 
- * Controls 5 relays over Bluetooth:
- * 1. Fire Pit North (Pin 18)
- * 2. Fire Pit South (Pin 23)
- * 3. Fountain (Pin 19)
- * 4. South Gusher (Pin 21)
- * 5. North Gusher (Pin 22)
+ * Controls 6 relays over Bluetooth:
+ * 1. Fire Pit (Pin 18)
+ * 2. Fire Pit Spillway (Pin 23)
+ * 3. Fire Pit Light (Pin 25)
+ * 4. Fountain (Pin 19)
+ * 5. South Gusher (Pin 21)
+ * 6. North Gusher (Pin 22)
  * 
  * Relays are configured as NORMALLY-ON at bootup (HIGH = Relay On / Energized).
  * Fountain and gusher patterns pulse relays OFF to create rhythmic water cuts.
- * Bluetooth Device Name: "Grandview Controller"
+ * Bluetooth Device Name: "GrandviewWaterfall"
  */
 
 #include "BluetoothSerial.h"
@@ -24,20 +25,21 @@
 BluetoothSerial SerialBT;
 Preferences preferences;
 
-// GPIO Pin Definitions (5 Control Relays)
-// 0: Fire Pit North (Pin 18)
-// 1: Fire Pit South (Pin 23)
-// 2: Fountain (Pin 19)
-// 3: South Gusher (Pin 21)
-// 4: North Gusher (Pin 22)
-const int FOUNTAIN_PINS[5] = {18, 23, 19, 21, 22};
+// GPIO Pin Definitions (6 Control Relays)
+// 0: Fire Pit (Pin 18)
+// 1: Fire Pit Spillway (Pin 23)
+// 2: Fire Pit Light (Pin 25)
+// 3: Fountain (Pin 19)
+// 4: South Gusher (Pin 21)
+// 5: North Gusher (Pin 22)
+const int FOUNTAIN_PINS[6] = {18, 23, 25, 19, 21, 22};
 
 // Active High Relay Logic Definitions
 const int RELAY_ON = HIGH;
 const int RELAY_OFF = LOW;
 
 // State Variables (Default ON for all relays)
-bool originalFountainStates[5] = {true, true, true, true, true};
+bool originalFountainStates[6] = {true, true, true, true, true, true};
 
 // Musical Lightshow State Variables
 bool showActive = false;
@@ -85,7 +87,7 @@ void setup() {
   Serial2.begin(9600, SERIAL_8N1, 16, 17);
   
   // Initialize Control Pins (Normally ON immediately after bootup)
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 6; i++) {
     pinMode(FOUNTAIN_PINS[i], OUTPUT);
     digitalWrite(FOUNTAIN_PINS[i], RELAY_ON);
   }
@@ -94,8 +96,8 @@ void setup() {
   sendDFPlayerCommand(0x06, 0, dfplayerVolume);
   
   // Initialize Bluetooth Classic
-  SerialBT.begin("Grandview Controller");
-  Serial.println("Bluetooth started. Device name is 'Grandview Controller'");
+  SerialBT.begin("GrandviewWaterfall");
+  Serial.println("Bluetooth started. Device name is 'GrandviewWaterfall'");
 }
 
 void loop() {
@@ -133,7 +135,7 @@ void updateLightshow() {
     return;
   }
   
-  // Define fountain and gusher patterns (Fountain: index 2, South Gusher: index 3, North Gusher: index 4)
+  // Define fountain and gusher patterns (Fountain: index 3, South Gusher: index 4, North Gusher: index 5)
   // Patterns pulse normally-ON relays OFF to create visual effects, returning to default ON state
   if (activeShow == 1) { 
     // Pattern 1: Alternating Gushers (Energetic)
@@ -143,9 +145,9 @@ void updateLightshow() {
       showStep++;
       
       bool leftOff = (showStep % 2 == 0);
-      digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF); // Fountain turned off during gusher pattern
-      digitalWrite(FOUNTAIN_PINS[3], leftOff ? RELAY_OFF : RELAY_ON); // South Gusher pulsed off
-      digitalWrite(FOUNTAIN_PINS[4], !leftOff ? RELAY_OFF : RELAY_ON); // North Gusher pulsed off
+      digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF); // Fountain turned off during gusher pattern
+      digitalWrite(FOUNTAIN_PINS[4], leftOff ? RELAY_OFF : RELAY_ON); // South Gusher pulsed off
+      digitalWrite(FOUNTAIN_PINS[5], !leftOff ? RELAY_OFF : RELAY_ON); // North Gusher pulsed off
     }
   } 
   else if (activeShow == 2) {
@@ -158,24 +160,24 @@ void updateLightshow() {
       int step = showStep % 4;
       if (step == 0) {
         // Fountain pulsed OFF, Gushers default ON
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
       } else if (step == 1) {
         // South Gusher pulsed OFF, others default ON
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-      } else if (step == 2) {
-        // North Gusher pulsed OFF, others default ON
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
         digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+      } else if (step == 2) {
+        // North Gusher pulsed OFF, others default ON
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
       } else {
         // All pulsed OFF
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
       }
     }
   }
@@ -189,24 +191,24 @@ void updateLightshow() {
       int step = showStep % 6;
       if (step == 0) {
         // Fountain pulsed OFF, Gushers default ON
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
       } else if (step == 1) {
         // Fountain default ON, Gushers pulsed OFF
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
       } else if (step == 2 || step == 4) {
         // All default ON (resting state)
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
         digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
       } else {
         // All pulsed OFF
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
         digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
       }
     }
   }
@@ -223,21 +225,21 @@ void updateLightshow() {
         showStep++;
         int step = showStep % 4;
         if (step == 0) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
         } else if (step == 1) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-        } else if (step == 2) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
           digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+        } else if (step == 2) {
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
         } else {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
         }
       }
     } 
@@ -249,21 +251,21 @@ void updateLightshow() {
         showStep++;
         int step = showStep % 6;
         if (step == 0) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
         } else if (step == 1) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
         } else if (step == 2 || step == 4) {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
           digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
         } else {
-          digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
           digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
         }
       }
     } 
@@ -274,9 +276,9 @@ void updateLightshow() {
         lastStepTime = now;
         showStep++;
         bool leftOff = (showStep % 2 == 0);
-        digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[3], leftOff ? RELAY_OFF : RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[4], !leftOff ? RELAY_OFF : RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+        digitalWrite(FOUNTAIN_PINS[4], leftOff ? RELAY_OFF : RELAY_ON);
+        digitalWrite(FOUNTAIN_PINS[5], !leftOff ? RELAY_OFF : RELAY_ON);
       }
     }
   }
@@ -288,8 +290,8 @@ void stopLightshow() {
   isMusicPlaying = false;
   sendDFPlayerCommand(0x16, 0, 0); // Send stop command to DFPlayer
   
-  // Restore individual fountain & gusher relay states (indices 2, 3, 4)
-  for (int i = 2; i < 5; i++) {
+  // Restore individual fountain & gusher relay states (indices 3, 4, 5)
+  for (int i = 3; i < 6; i++) {
     digitalWrite(FOUNTAIN_PINS[i], originalFountainStates[i] ? RELAY_ON : RELAY_OFF);
   }
   
@@ -304,54 +306,62 @@ void handleCommand(String cmd) {
   // Parse Relay commands
   if (cmd == "F1_ON") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
-    Serial.println("Fire Pit North -> ON");
+    Serial.println("Fire Pit -> ON");
     SerialBT.println("F1_STATE:1");
   } else if (cmd == "F1_OFF") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_OFF);
-    Serial.println("Fire Pit North -> OFF");
+    Serial.println("Fire Pit -> OFF");
     SerialBT.println("F1_STATE:0");
   } 
   else if (cmd == "F2_ON") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
-    Serial.println("Fire Pit South -> ON");
+    Serial.println("Fire Pit Spillway -> ON");
     SerialBT.println("F2_STATE:1");
   } else if (cmd == "F2_OFF") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_OFF);
-    Serial.println("Fire Pit South -> OFF");
+    Serial.println("Fire Pit Spillway -> OFF");
     SerialBT.println("F2_STATE:0");
   }
   else if (cmd == "F3_ON") {
-    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
-    Serial.println("Fountain -> ON");
+    Serial.println("Fire Pit Light -> ON");
     SerialBT.println("F3_STATE:1");
   } else if (cmd == "F3_OFF") {
-    if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
-    Serial.println("Fountain -> OFF");
+    Serial.println("Fire Pit Light -> OFF");
     SerialBT.println("F3_STATE:0");
-  } 
+  }
   else if (cmd == "F4_ON") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-    Serial.println("South Gusher -> ON");
+    Serial.println("Fountain -> ON");
     SerialBT.println("F4_STATE:1");
   } else if (cmd == "F4_OFF") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-    Serial.println("South Gusher -> OFF");
+    Serial.println("Fountain -> OFF");
     SerialBT.println("F4_STATE:0");
   } 
   else if (cmd == "F5_ON") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-    Serial.println("North Gusher -> ON");
+    Serial.println("South Gusher -> ON");
     SerialBT.println("F5_STATE:1");
   } else if (cmd == "F5_OFF") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+    Serial.println("F5_STATE:0");
+  } 
+  else if (cmd == "F6_ON") {
+    if (showActive) stopLightshow();
+    digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+    Serial.println("North Gusher -> ON");
+    SerialBT.println("F6_STATE:1");
+  } else if (cmd == "F6_OFF") {
+    if (showActive) stopLightshow();
+    digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
     Serial.println("North Gusher -> OFF");
-    SerialBT.println("F5_STATE:0");
+    SerialBT.println("F6_STATE:0");
   }
   
   // Parse Musical Lightshow commands
@@ -365,7 +375,7 @@ void handleCommand(String cmd) {
       }
       
       // Store original fountain states so we can restore them when the pattern stops
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < 6; i++) {
         originalFountainStates[i] = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
       }
       
@@ -493,12 +503,13 @@ void handleCommand(String cmd) {
 void sendStatus() {
   // Sends current state of all controls to app
   String status = "STATUS:";
-  // Controls f1,f2,f3,f4,f5
+  // Controls f1,f2,f3,f4,f5,f6
   status += String(digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[2]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[3]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[4]) == RELAY_ON ? "1" : "0") + ",";
+  status += String(digitalRead(FOUNTAIN_PINS[5]) == RELAY_ON ? "1" : "0") + ",";
   // Pattern states
   status += String(showActive ? "1" : "0") + ",";
   status += String(activeShow) + ",";

@@ -21,8 +21,8 @@ class PoolViewModel(context: Context) : ViewModel() {
     private val _pairedDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
     val pairedDevices: StateFlow<List<BluetoothDevice>> = _pairedDevices.asStateFlow()
 
-    // Control States (Fire Pit North, Fire Pit South, Fountain, South Gusher, North Gusher)
-    private val _fountainStates = MutableStateFlow(booleanArrayOf(true, true, true, true, true))
+    // Control States (Fire Pit, Fire Pit Spillway, Fire Pit Light, Fountain, South Gusher, North Gusher)
+    private val _fountainStates = MutableStateFlow(booleanArrayOf(true, true, true, true, true, true))
     val fountainStates: StateFlow<BooleanArray> = _fountainStates.asStateFlow()
 
     private val _isBluetoothEnabled = MutableStateFlow(false)
@@ -174,34 +174,46 @@ class PoolViewModel(context: Context) : ViewModel() {
             Log.d(TAG, "Parsing message: $msg")
             when {
                 msg.startsWith("STATUS:") -> {
-                    // Format: STATUS:f1,f2,f3,f4,f5,showActive,showSong,showVolume,showLoop,isMusicPlaying,musicTrack,isLoopAllSongs
+                    // Format: STATUS:f1,f2,f3,f4,f5,f6,showActive,showSong,showVolume,showLoop,isMusicPlaying,musicTrack,isLoopAllSongs
                     val parts = msg.substring(7).split(",")
-                    if (parts.size >= 9) {
+                    if (parts.size >= 10) {
                         val fStates = booleanArrayOf(
                             parts[0] == "1",
                             parts[1] == "1",
                             parts[2] == "1",
                             parts[3] == "1",
-                            parts[4] == "1"
+                            parts[4] == "1",
+                            parts[5] == "1"
                         )
                         _fountainStates.value = fStates
-                        _showActive.value = parts[5] == "1"
-                        _showSong.value = parts[6].toIntOrNull() ?: 1
-                        _showVolume.value = parts[7].toIntOrNull() ?: 15
-                        _showLoop.value = parts[8] == "1"
+                        _showActive.value = parts[6] == "1"
+                        _showSong.value = parts[7].toIntOrNull() ?: 1
+                        _showVolume.value = parts[8].toIntOrNull() ?: 15
+                        _showLoop.value = parts[9] == "1"
                         
-                        if (parts.size >= 12) {
-                            _isMusicPlaying.value = parts[9] == "1"
-                            _musicTrack.value = parts[10].toIntOrNull() ?: 1
-                            _isLoopAllSongs.value = parts[11] == "1"
+                        if (parts.size >= 13) {
+                            _isMusicPlaying.value = parts[10] == "1"
+                            _musicTrack.value = parts[11].toIntOrNull() ?: 1
+                            _isLoopAllSongs.value = parts[12] == "1"
                         }
+                    } else if (parts.size >= 6) {
+                        val fStates = booleanArrayOf(
+                            parts[0] == "1",
+                            parts[1] == "1",
+                            parts[2] == "1",
+                            parts[3] == "1",
+                            parts[4] == "1",
+                            if (parts.size > 5) parts[5] == "1" else false
+                        )
+                        _fountainStates.value = fStates
                     } else if (parts.size >= 5) {
                         val fStates = booleanArrayOf(
                             parts[0] == "1",
                             parts[1] == "1",
                             parts[2] == "1",
                             parts[3] == "1",
-                            if (parts.size > 4) parts[4] == "1" else false
+                            if (parts.size > 4) parts[4] == "1" else false,
+                            false
                         )
                         _fountainStates.value = fStates
                     }
@@ -220,6 +232,9 @@ class PoolViewModel(context: Context) : ViewModel() {
                 }
                 msg.startsWith("F5_STATE:") -> {
                     updateFountainState(4, msg.substring(9) == "1")
+                }
+                msg.startsWith("F6_STATE:") -> {
+                    updateFountainState(5, msg.substring(9) == "1")
                 }
                 msg.startsWith("SHOW_ACTIVE:") -> {
                     _showActive.value = msg.substring(12) == "1"
