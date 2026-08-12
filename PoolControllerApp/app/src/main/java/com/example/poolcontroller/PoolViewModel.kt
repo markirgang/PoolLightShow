@@ -15,14 +15,16 @@ class PoolViewModel(context: Context) : ViewModel() {
     private val TAG = "PoolViewModel"
     val bluetoothManager = BluetoothManager(context.applicationContext)
 
-    // Bluetooth States
+    // Bluetooth & BLE States
     val connectionState = bluetoothManager.connectionState
+    val discoveredBleDevices = bluetoothManager.discoveredBleDevices
+    val isScanning = bluetoothManager.isScanning
     
     private val _pairedDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
     val pairedDevices: StateFlow<List<BluetoothDevice>> = _pairedDevices.asStateFlow()
 
     // Control States (Fire Pit, Fire Pit Spillway, Fire Pit Light, Fountain, South Gusher, North Gusher)
-    private val _fountainStates = MutableStateFlow(booleanArrayOf(true, true, true, true, true, true))
+    private val _fountainStates = MutableStateFlow(booleanArrayOf(false, false, false, true, true, true))
     val fountainStates: StateFlow<BooleanArray> = _fountainStates.asStateFlow()
 
     private val _isBluetoothEnabled = MutableStateFlow(false)
@@ -69,6 +71,14 @@ class PoolViewModel(context: Context) : ViewModel() {
 
     fun loadPairedDevices() {
         _pairedDevices.value = bluetoothManager.getPairedDevices()
+    }
+
+    fun startBleScan() {
+        bluetoothManager.startBleScan()
+    }
+
+    fun stopBleScan() {
+        bluetoothManager.stopBleScan()
     }
 
     fun connectToDevice(device: BluetoothDevice) {
