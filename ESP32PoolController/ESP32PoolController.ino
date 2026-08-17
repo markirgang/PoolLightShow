@@ -1,20 +1,22 @@
 /*
  * ESP32-S3 Pool Fountain & Fire Controller with Waveshare 7.0" Touch Display (Version 7B)
- * Integrated MAX98357A I2S Mono Audio Engine (Water Splash & Animation Sounds)
+ * Integrated MCP23017 16-Channel I2C I/O Expander & MAX98357A I2S Mono Audio Engine
  * 
  * Hardware: Waveshare ESP32-S3-Touch-LCD-7B (1024x600 RGB IPS Display + GT911 Touch + CH422G IO Expander)
+ * I/O Expander: MCP23017 16-Bit I2C Module (Address 0x20 on shared I2C: GPIO 8 SDA, GPIO 9 SCL)
  * Audio Amplifier: MAX98357A I2S Mono Class-D Amp (GPIO 19 BCLK, GPIO 20 LRC, GPIO 13 DOUT)
  * Microcontroller: ESP32-S3-WROOM-1-N16R8 (16MB Flash, 8MB Octal PSRAM)
  * Connectivity: Bluetooth Low Energy 5.0 (Nordic UART Service - NUS)
  * Device Name: "GrandviewWaterfall"
  * 
- * Controls 6 relays (Active-HIGH logic):
- * 1. Fire Pit (Pin 11 / Configurable) - starts OFF
- * 2. Fire Pit Spillway (Pin 12 / Configurable) - starts OFF
- * 3. Fire Pit Light (Pin 13 / Configurable) - starts OFF (or audio DOUT)
- * 4. Fountain (Pin 15 / Configurable) - starts ON
- * 5. South Gusher (Pin 16 / Configurable) - starts ON
- * 6. North Gusher (Pin 6 / Configurable) - starts ON
+ * 6 Relay Channels via MCP23017 Port A (Active-HIGH logic):
+ * - GPA0 (Pin 21): Relay 1 - Fire Pit (starts OFF)
+ * - GPA1 (Pin 22): Relay 2 - Fire Pit Spillway (starts OFF)
+ * - GPA2 (Pin 23): Relay 3 - Fire Pit Light (starts OFF)
+ * - GPA3 (Pin 24): Relay 4 - Fountain (starts ON)
+ * - GPA4 (Pin 25): Relay 5 - South Gusher (starts ON)
+ * - GPA5 (Pin 26): Relay 6 - North Gusher (starts ON)
+ * - GPA6, GPA7, GPB0..GPB7: 10 Spare Expansion GPIOs
  * 
  * Audio Engine:
  * - Real-time procedural waterfall cascade, fountain spray jet & gusher splash synthesis
@@ -42,20 +44,45 @@
 // Enable MAX98357A I2S Audio Engine
 #define ENABLE_I2S_AUDIO 1
 
+// Enable MCP23017 I2C I/O Expander for Relays
+#define ENABLE_MCP23017 1
+
 // Screen Resolution Constants for Waveshare Version 7B
 #define LCD_WIDTH   1024
 #define LCD_HEIGHT  600
 
-// Relay GPIO Pin Definitions (Mapped to external breakout terminals on Waveshare board)
-// Note: Internal LCD RGB occupies GPIO 0-3, 5, 7, 10, 14, 17, 18, 21, 38-42, 45-48
-#define PIN_FIRE_PIT          11  // SPI MOSI header pin / Relay 1
-#define PIN_FIRE_PIT_SPILLWAY 12  // SPI SCK header pin  / Relay 2
-#define PIN_FIRE_PIT_LIGHT    13  // SPI MISO header pin / Relay 3
-#define PIN_FOUNTAIN          15  // RS485 TXD terminal  / Relay 4
-#define PIN_SOUTH_GUSHER      16  // RS485 RXD terminal  / Relay 5
-#define PIN_NORTH_GUSHER      6   // Sensor AD terminal  / Relay 6
+// Waveshare ESP32-S3-Touch-LCD-7B I2C Bus & Touch Pins
+#define I2C_SDA_PIN      8
+#define I2C_SCL_PIN      9
+#define TOUCH_INT_PIN    4
+#define GT911_I2C_ADDR_1 0x5D
+#define GT911_I2C_ADDR_2 0x14
+#define CH422G_I2C_SYS   0x24
+#define CH422G_I2C_EXIO  0x38
 
-const int FOUNTAIN_PINS[6] = {
+// ==========================================
+// MCP23017 16-BIT I/O EXPANDER REGISTERS
+// ==========================================
+#define MCP23017_DEFAULT_ADDR 0x20  // A0=GND, A1=GND, A2=GND
+#define MCP23017_IODIRA       0x00  // Port A Direction: 0=Output, 1=Input
+#define MCP23017_IODIRB       0x01  // Port B Direction: 0=Output, 1=Input
+#define MCP23017_GPIOA        0x12  // Port A GPIO Register
+#define MCP23017_GPIOB        0x13  // Port B GPIO Register
+#define MCP23017_OLATA        0x14  // Port A Output Latch
+#define MCP23017_OLATB        0x15  // Port B Output Latch
+
+uint8_t mcp23017_addr = MCP23017_DEFAULT_ADDR;
+bool mcp23017_detected = false;
+
+// Fallback Direct Relay GPIO Pin Definitions (if MCP23017 is not connected)
+#define PIN_FIRE_PIT          11  // Relay 1
+#define PIN_FIRE_PIT_SPILLWAY 12  // Relay 2
+#define PIN_FIRE_PIT_LIGHT    13  // Relay 3 (or Audio DOUT)
+#define PIN_FOUNTAIN          15  // Relay 4
+#define PIN_SOUTH_GUSHER      16  // Relay 5
+#define PIN_NORTH_GUSHER      6   // Relay 6
+
+const int FALLBACK_FOUNTAIN_PINS[6] = {
   PIN_FIRE_PIT, 
   PIN_FIRE_PIT_SPILLWAY, 
   PIN_FIRE_PIT_LIGHT, 
@@ -64,14 +91,13 @@ const int FOUNTAIN_PINS[6] = {
   PIN_NORTH_GUSHER
 };
 
-// Waveshare ESP32-S3-Touch-LCD-7B I2C Bus & Touch Pins
-#define TOUCH_SDA_PIN    8
-#define TOUCH_SCL_PIN    9
-#define TOUCH_INT_PIN    4
-#define GT911_I2C_ADDR_1 0x5D
-#define GT911_I2C_ADDR_2 0x14
-#define CH422G_I2C_SYS   0x24
-#define CH422G_I2C_EXIO  0x38
+// State of MCP23017 Port A & Port B
+// Default: GPA0..GPA2=OFF (Fire elements), GPA3..GPA5=ON (Fountain & Gushers) -> 0b00111000 = 0x38
+uint8_t portA_state = 0x38;
+uint8_t portB_state = 0x00;
+
+// Relay States Cache (Indices 0..5)
+bool relayStates[6] = {false, false, false, true, true, true};
 
 // MAX98357A I2S Mono Audio Amplifier Pins
 #define I2S_BCLK_PIN     19  // Bit Clock (CAN RX / Header)
@@ -101,7 +127,6 @@ String bleRxBuffer = "";
 // ==========================================
 // 3. STATE VARIABLES & AUDIO DEFINITIONS
 // ==========================================
-// Fountain & Gushers default ON at bootup (Pins 15, 16, 6), Fire Pit elements default OFF (Pins 11, 12, 13)
 bool originalFountainStates[6] = {false, false, false, true, true, true};
 
 // Water Lightshow State Variables
@@ -139,9 +164,82 @@ void updateAnimations();
 void handleTouch();
 void initI2SAudio();
 void playUiSound(SoundEffectType sound);
+void initMCP23017();
+void setRelayState(int index, bool state);
+bool getRelayState(int index);
+void writeMCP23017Register(uint8_t reg, uint8_t value);
 
 // ==========================================
-// 4. MAX98357A I2S AUDIO ENGINE & SYNTHESIS
+// 4. MCP23017 I/O EXPANDER DRIVER
+// ==========================================
+void writeMCP23017Register(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(mcp23017_addr);
+  Wire.write(reg);
+  Wire.write(value);
+  Wire.endTransmission();
+}
+
+void initMCP23017() {
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, 400000);
+  delay(20);
+
+  // Auto-scan for MCP23017 across possible addresses 0x20 to 0x27
+  mcp23017_detected = false;
+  for (uint8_t addr = 0x20; addr <= 0x27; addr++) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      mcp23017_addr = addr;
+      mcp23017_detected = true;
+      Serial.printf("MCP23017 16-Bit I/O Expander detected at I2C address 0x%02X!\n", mcp23017_addr);
+      break;
+    }
+  }
+
+  if (mcp23017_detected) {
+    // Configure all 8 Port A pins (GPA0-GPA7) as OUTPUTS
+    writeMCP23017Register(MCP23017_IODIRA, 0x00);
+    // Configure all 8 Port B pins (GPB0-GPB7) as OUTPUTS
+    writeMCP23017Register(MCP23017_IODIRB, 0x00);
+
+    // Write initial boot states to Port A (GPA0..GPA2=OFF, GPA3..GPA5=ON)
+    portA_state = 0x38;
+    writeMCP23017Register(MCP23017_GPIOA, portA_state);
+    writeMCP23017Register(MCP23017_GPIOB, 0x00);
+    Serial.println("MCP23017 initialized: GPA0-5 configured for 6 Relays (Active HIGH).");
+  } else {
+    Serial.println("Warning: MCP23017 not detected on I2C bus. Falling back to direct GPIO pins.");
+    // Fallback: Configure direct microcontroller GPIOs
+    for (int i = 0; i < 6; i++) {
+      pinMode(FALLBACK_FOUNTAIN_PINS[i], OUTPUT);
+      digitalWrite(FALLBACK_FOUNTAIN_PINS[i], (i >= 3) ? RELAY_ON : RELAY_OFF);
+    }
+  }
+}
+
+void setRelayState(int index, bool state) {
+  if (index < 0 || index >= 6) return;
+  relayStates[index] = state;
+
+  if (mcp23017_detected) {
+    if (state) {
+      portA_state |= (1 << index);
+    } else {
+      portA_state &= ~(1 << index);
+    }
+    writeMCP23017Register(MCP23017_GPIOA, portA_state);
+  } else {
+    // Fallback direct GPIO
+    digitalWrite(FALLBACK_FOUNTAIN_PINS[index], state ? RELAY_ON : RELAY_OFF);
+  }
+}
+
+bool getRelayState(int index) {
+  if (index < 0 || index >= 6) return false;
+  return relayStates[index];
+}
+
+// ==========================================
+// 5. MAX98357A I2S AUDIO ENGINE & SYNTHESIS
 // ==========================================
 #if ENABLE_I2S_AUDIO
 
@@ -187,22 +285,20 @@ void playUiSound(SoundEffectType sound) {
 
 // Procedural Audio Synthesizer Task
 void audioSynthesizerTask(void *param) {
-  int16_t sampleBuffer[AUDIO_BUF_SIZE * 2]; // 16-bit Stereo (L+R for MAX98357A mono downmix)
+  int16_t sampleBuffer[AUDIO_BUF_SIZE * 2]; // 16-bit Stereo
   size_t bytesWritten = 0;
 
-  float phase = 0.0f;
-
   while (true) {
-    bool firePitOn = (digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON);
-    bool spillwayOn = (digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON);
-    bool fountainOn = (digitalRead(FOUNTAIN_PINS[3]) == RELAY_ON);
-    bool southGusherOn = (digitalRead(FOUNTAIN_PINS[4]) == RELAY_ON);
-    bool northGusherOn = (digitalRead(FOUNTAIN_PINS[5]) == RELAY_ON);
+    bool firePitOn = getRelayState(0);
+    bool spillwayOn = getRelayState(1);
+    bool fountainOn = getRelayState(3);
+    bool southGusherOn = getRelayState(4);
+    bool northGusherOn = getRelayState(5);
 
     // Calculate total water feature intensity
     int activeWaterCount = (spillwayOn ? 1 : 0) + (fountainOn ? 2 : 0) + (southGusherOn ? 2 : 0) + (northGusherOn ? 2 : 0);
     float targetWaterGain = (activeWaterCount > 0 && !audioMuted) ? (0.25f + 0.12f * activeWaterCount) : 0.0f;
-    if (showActive) targetWaterGain *= 1.35f; // Extra dynamic during lightshows
+    if (showActive) targetWaterGain *= 1.35f;
 
     float digitalVol = (audioMuted || audioVolume == 0) ? 0.0f : ((float)audioVolume / 30.0f);
 
@@ -257,13 +353,11 @@ void audioSynthesizerTask(void *param) {
 
         switch (currentSfx) {
           case SOUND_CLICK: {
-            // Crisp dampened 1200Hz click
             float env = 1.0f - progress;
             sfxSample = sinf(2.0f * (float)M_PI * 1200.0f * ((float)sfxSampleIdx / (float)I2S_SAMPLE_RATE)) * env * 0.9f;
             break;
           }
           case SOUND_CHIME: {
-            // Harmonic 3-tone chime (C5 523Hz, E5 659Hz, G5 784Hz)
             float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
             float env = expf(-progress * 3.8f);
             float note1 = sinf(2.0f * (float)M_PI * 523.25f * t);
@@ -273,7 +367,6 @@ void audioSynthesizerTask(void *param) {
             break;
           }
           case SOUND_FANFARE: {
-            // Ascending celebratory fanfare (523 -> 659 -> 784 -> 1046 Hz)
             float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
             float freq = 523.25f;
             if (progress > 0.75f) freq = 1046.50f;
@@ -284,7 +377,6 @@ void audioSynthesizerTask(void *param) {
             break;
           }
           case SOUND_OFF: {
-            // Descending soft power-down tone (659Hz -> 392Hz)
             float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
             float freq = (progress < 0.5f) ? 659.25f : 392.0f;
             float env = expf(-fmodf(progress * 2.0f, 1.0f) * 3.0f);
@@ -292,7 +384,6 @@ void audioSynthesizerTask(void *param) {
             break;
           }
           case SOUND_SPLASH_BURST: {
-            // Rapid high-energy splash burst
             float env = 1.0f - progress;
             sfxSample = (pink * 0.8f + white * 0.6f) * env * 0.85f;
             break;
@@ -360,7 +451,7 @@ void initI2SAudio() {
 
   i2s_zero_dma_buffer(I2S_PORT);
 
-  // Spawn non-blocking audio synthesizer task on Core 0 (leaving Core 1 for UI / animations)
+  // Spawn non-blocking audio synthesizer task on Core 0
   xTaskCreatePinnedToCore(
     audioSynthesizerTask,
     "AudioSynthTask",
@@ -371,12 +462,12 @@ void initI2SAudio() {
     0
   );
 
-  Serial.println("MAX98357A I2S Mono Audio Engine Initialized (Water Sound & SFX Synthesizer Active).");
+  Serial.println("MAX98357A I2S Mono Audio Engine Initialized.");
 }
 #endif
 
 // ==========================================
-// 5. DISPLAY DRIVER SETUP (Arduino_GFX for 1024x600 7B)
+// 6. DISPLAY DRIVER SETUP (Arduino_GFX for 1024x600 7B)
 // ==========================================
 #if ENABLE_DISPLAY
 #if __has_include(<Arduino_GFX_Library.h>)
@@ -399,13 +490,12 @@ Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
 
 bool gfxAvailable = true;
 #else
-// Fallback if Arduino_GFX_Library is not installed
 bool gfxAvailable = false;
 #endif
 #endif
 
 // ==========================================
-// 6. STATUS & BLE TRANSMISSION
+// 7. STATUS & BLE TRANSMISSION
 // ==========================================
 void sendBleMessage(String msg) {
   if (deviceConnected && pTxCharacteristic != NULL) {
@@ -418,12 +508,12 @@ void sendBleMessage(String msg) {
 void sendStatus() {
   // Format: STATUS:f1,f2,f3,f4,f5,f6,showActive,showSong,audioVolume,showLoop,audioMuted,0,0
   String status = "STATUS:";
-  status += String(digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON ? "1" : "0") + ",";
-  status += String(digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON ? "1" : "0") + ",";
-  status += String(digitalRead(FOUNTAIN_PINS[2]) == RELAY_ON ? "1" : "0") + ",";
-  status += String(digitalRead(FOUNTAIN_PINS[3]) == RELAY_ON ? "1" : "0") + ",";
-  status += String(digitalRead(FOUNTAIN_PINS[4]) == RELAY_ON ? "1" : "0") + ",";
-  status += String(digitalRead(FOUNTAIN_PINS[5]) == RELAY_ON ? "1" : "0") + ",";
+  status += String(getRelayState(0) ? "1" : "0") + ",";
+  status += String(getRelayState(1) ? "1" : "0") + ",";
+  status += String(getRelayState(2) ? "1" : "0") + ",";
+  status += String(getRelayState(3) ? "1" : "0") + ",";
+  status += String(getRelayState(4) ? "1" : "0") + ",";
+  status += String(getRelayState(5) ? "1" : "0") + ",";
   status += String(showActive ? "1" : "0") + ",";
   status += String(activeShow) + ",";
   status += String(audioVolume) + ",";
@@ -443,7 +533,7 @@ void sendStatus() {
 }
 
 // ==========================================
-// 7. LIGHTSHOW PATTERNS
+// 8. LIGHTSHOW PATTERNS
 // ==========================================
 void stopLightshow() {
   showActive = false;
@@ -451,7 +541,7 @@ void stopLightshow() {
   
   // Restore individual fountain & gusher relay states (indices 3, 4, 5)
   for (int i = 3; i < 6; i++) {
-    digitalWrite(FOUNTAIN_PINS[i], originalFountainStates[i] ? RELAY_ON : RELAY_OFF);
+    setRelayState(i, originalFountainStates[i]);
   }
   
   #if ENABLE_I2S_AUDIO
@@ -481,9 +571,9 @@ void updateLightshow() {
       showStep++;
       
       bool leftOff = (showStep % 2 == 0);
-      digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-      digitalWrite(FOUNTAIN_PINS[4], leftOff ? RELAY_OFF : RELAY_ON);
-      digitalWrite(FOUNTAIN_PINS[5], !leftOff ? RELAY_OFF : RELAY_ON);
+      setRelayState(3, false);
+      setRelayState(4, !leftOff);
+      setRelayState(5, leftOff);
     }
   } 
   else if (activeShow == 2) {
@@ -495,21 +585,21 @@ void updateLightshow() {
       
       int step = showStep % 4;
       if (step == 0) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+        setRelayState(3, false);
+        setRelayState(4, true);
+        setRelayState(5, true);
       } else if (step == 1) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+        setRelayState(3, true);
+        setRelayState(4, false);
+        setRelayState(5, true);
       } else if (step == 2) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+        setRelayState(3, true);
+        setRelayState(4, true);
+        setRelayState(5, false);
       } else {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+        setRelayState(3, false);
+        setRelayState(4, false);
+        setRelayState(5, false);
       }
     }
   }
@@ -522,21 +612,21 @@ void updateLightshow() {
       
       int step = showStep % 6;
       if (step == 0) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+        setRelayState(3, false);
+        setRelayState(4, true);
+        setRelayState(5, true);
       } else if (step == 1) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+        setRelayState(3, true);
+        setRelayState(4, false);
+        setRelayState(5, false);
       } else if (step == 2 || step == 4) {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+        setRelayState(3, true);
+        setRelayState(4, true);
+        setRelayState(5, true);
       } else {
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+        setRelayState(3, false);
+        setRelayState(4, false);
+        setRelayState(5, false);
       }
     }
   }
@@ -552,21 +642,21 @@ void updateLightshow() {
         showStep++;
         int step = showStep % 4;
         if (step == 0) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+          setRelayState(3, false);
+          setRelayState(4, true);
+          setRelayState(5, true);
         } else if (step == 1) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+          setRelayState(3, true);
+          setRelayState(4, false);
+          setRelayState(5, true);
         } else if (step == 2) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+          setRelayState(3, true);
+          setRelayState(4, true);
+          setRelayState(5, false);
         } else {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+          setRelayState(3, false);
+          setRelayState(4, false);
+          setRelayState(5, false);
         }
       }
     } 
@@ -577,21 +667,21 @@ void updateLightshow() {
         showStep++;
         int step = showStep % 6;
         if (step == 0) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+          setRelayState(3, false);
+          setRelayState(4, true);
+          setRelayState(5, true);
         } else if (step == 1) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+          setRelayState(3, true);
+          setRelayState(4, false);
+          setRelayState(5, false);
         } else if (step == 2 || step == 4) {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+          setRelayState(3, true);
+          setRelayState(4, true);
+          setRelayState(5, true);
         } else {
-          digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
-          digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+          setRelayState(3, false);
+          setRelayState(4, false);
+          setRelayState(5, false);
         }
       }
     } 
@@ -601,16 +691,16 @@ void updateLightshow() {
         lastStepTime = now;
         showStep++;
         bool leftOff = (showStep % 2 == 0);
-        digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
-        digitalWrite(FOUNTAIN_PINS[4], leftOff ? RELAY_OFF : RELAY_ON);
-        digitalWrite(FOUNTAIN_PINS[5], !leftOff ? RELAY_OFF : RELAY_ON);
+        setRelayState(3, false);
+        setRelayState(4, !leftOff);
+        setRelayState(5, leftOff);
       }
     }
   }
 }
 
 // ==========================================
-// 8. COMMAND PROCESSOR
+// 9. COMMAND PROCESSOR
 // ==========================================
 void handleCommand(String cmd) {
   cmd.trim();
@@ -620,7 +710,7 @@ void handleCommand(String cmd) {
   Serial.println(cmd);
   
   if (cmd == "F1_ON") {
-    digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
+    setRelayState(0, true);
     Serial.println("Fire Pit -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -628,7 +718,7 @@ void handleCommand(String cmd) {
     sendBleMessage("F1_STATE:1");
     sendStatus();
   } else if (cmd == "F1_OFF") {
-    digitalWrite(FOUNTAIN_PINS[0], RELAY_OFF);
+    setRelayState(0, false);
     Serial.println("Fire Pit -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -637,7 +727,7 @@ void handleCommand(String cmd) {
     sendStatus();
   } 
   else if (cmd == "F2_ON") {
-    digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
+    setRelayState(1, true);
     Serial.println("Fire Pit Spillway -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_SPLASH_BURST);
@@ -645,7 +735,7 @@ void handleCommand(String cmd) {
     sendBleMessage("F2_STATE:1");
     sendStatus();
   } else if (cmd == "F2_OFF") {
-    digitalWrite(FOUNTAIN_PINS[1], RELAY_OFF);
+    setRelayState(1, false);
     Serial.println("Fire Pit Spillway -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -654,7 +744,7 @@ void handleCommand(String cmd) {
     sendStatus();
   }
   else if (cmd == "F3_ON") {
-    digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+    setRelayState(2, true);
     Serial.println("Fire Pit Light -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -662,7 +752,7 @@ void handleCommand(String cmd) {
     sendBleMessage("F3_STATE:1");
     sendStatus();
   } else if (cmd == "F3_OFF") {
-    digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
+    setRelayState(2, false);
     Serial.println("Fire Pit Light -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -672,7 +762,7 @@ void handleCommand(String cmd) {
   }
   else if (cmd == "F4_ON") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
+    setRelayState(3, true);
     Serial.println("Fountain -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_SPLASH_BURST);
@@ -681,7 +771,7 @@ void handleCommand(String cmd) {
     sendStatus();
   } else if (cmd == "F4_OFF") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
+    setRelayState(3, false);
     Serial.println("Fountain -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -691,7 +781,7 @@ void handleCommand(String cmd) {
   } 
   else if (cmd == "F5_ON") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
+    setRelayState(4, true);
     Serial.println("South Gusher -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_SPLASH_BURST);
@@ -700,7 +790,7 @@ void handleCommand(String cmd) {
     sendStatus();
   } else if (cmd == "F5_OFF") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
+    setRelayState(4, false);
     Serial.println("South Gusher -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -710,7 +800,7 @@ void handleCommand(String cmd) {
   } 
   else if (cmd == "F6_ON") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+    setRelayState(5, true);
     Serial.println("North Gusher -> ON");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_SPLASH_BURST);
@@ -719,7 +809,7 @@ void handleCommand(String cmd) {
     sendStatus();
   } else if (cmd == "F6_OFF") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
+    setRelayState(5, false);
     Serial.println("North Gusher -> OFF");
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CLICK);
@@ -729,9 +819,9 @@ void handleCommand(String cmd) {
   }
   else if (cmd == "SCENE_FOUNTAINS_ON") {
     if (showActive) stopLightshow();
-    digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
-    digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
-    digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+    setRelayState(3, true);
+    setRelayState(4, true);
+    setRelayState(5, true);
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CHIME);
     #endif
@@ -739,9 +829,9 @@ void handleCommand(String cmd) {
     sendStatus();
   }
   else if (cmd == "SCENE_FIRE_ON") {
-    digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
-    digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
-    digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+    setRelayState(0, true);
+    setRelayState(1, true);
+    setRelayState(2, true);
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_CHIME);
     #endif
@@ -750,7 +840,7 @@ void handleCommand(String cmd) {
   }
   else if (cmd == "SCENE_ALL_ON") {
     for (int i = 0; i < 6; i++) {
-      digitalWrite(FOUNTAIN_PINS[i], RELAY_ON);
+      setRelayState(i, true);
     }
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_FANFARE);
@@ -761,7 +851,7 @@ void handleCommand(String cmd) {
   else if (cmd == "SCENE_ALL_OFF") {
     if (showActive) stopLightshow();
     for (int i = 0; i < 6; i++) {
-      digitalWrite(FOUNTAIN_PINS[i], RELAY_OFF);
+      setRelayState(i, false);
     }
     #if ENABLE_I2S_AUDIO
     playUiSound(SOUND_OFF);
@@ -773,7 +863,7 @@ void handleCommand(String cmd) {
     int songIndex = cmd.substring(10).toInt();
     if (songIndex >= 1 && songIndex <= 4) {
       for (int i = 0; i < 6; i++) {
-        originalFountainStates[i] = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
+        originalFountainStates[i] = getRelayState(i);
       }
       
       showActive = true;
@@ -828,7 +918,7 @@ void handleCommand(String cmd) {
 }
 
 // ==========================================
-// 9. BLE SERVER CALLBACKS
+// 10. BLE SERVER CALLBACKS
 // ==========================================
 class MyServerCallbacks: public BLEServerCallbacks {
     void onConnect(BLEServer* pServer) {
@@ -871,7 +961,7 @@ class MyCallbacks: public BLECharacteristicCallbacks {
 };
 
 // ==========================================
-// 10. DISPLAY GUI & TOUCH CONTROLLER (1024x600 Widescreen 7B)
+// 11. DISPLAY GUI & TOUCH CONTROLLER (1024x600 Widescreen 7B)
 // ==========================================
 
 #if ENABLE_DISPLAY
@@ -904,7 +994,7 @@ int animTick = 0;
 
 // Initialize Waveshare CH422G IO Expander (LCD Power VDD, Backlight & Touch Reset)
 void initCH422G() {
-  Wire.begin(TOUCH_SDA_PIN, TOUCH_SCL_PIN, 400000);
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN, 400000);
   delay(50);
 
   // Set CH422G to EXIO output mode
@@ -1122,7 +1212,11 @@ void updateDisplay() {
   gfx->setTextColor(COLOR_TEXT_MUTED);
   gfx->setTextSize(1);
   gfx->setCursor(20, 40);
-  gfx->print("WAVESHARE 7.0\" ESP32-S3 | MAX98357A I2S AUDIO");
+  if (mcp23017_detected) {
+    gfx->printf("WAVESHARE 7B | MCP23017 (0x%02X) | MAX98357A I2S", mcp23017_addr);
+  } else {
+    gfx->print("WAVESHARE 7.0\" ESP32-S3 | MAX98357A I2S AUDIO");
+  }
 
   // Show Active Badge
   if (showActive) {
@@ -1166,12 +1260,12 @@ void updateDisplay() {
   gfx->setTextColor(COLOR_TEXT_MUTED);
   gfx->setTextSize(1);
   gfx->setCursor(30, 86);
-  gfx->print("RELAY CONTROLS (6 CHANNELS)");
+  gfx->print(mcp23017_detected ? "MCP23017 RELAY CONTROLS (GPA0 - GPA5)" : "RELAY CONTROLS (6 CHANNELS)");
 
   // Active Relays Count Badge
   int activeRelayCount = 0;
   for (int i = 0; i < 6; i++) {
-    if (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON) activeRelayCount++;
+    if (getRelayState(i)) activeRelayCount++;
   }
   gfx->fillRoundRect(385, 80, 100, 24, 4, 0x18C3);
   gfx->drawRoundRect(385, 80, 100, 24, 4, COLOR_CARD_BORDER);
@@ -1205,7 +1299,7 @@ void updateDisplay() {
     int rw = 224;
     int rh = 138;
 
-    bool isOn = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
+    bool isOn = getRelayState(i);
     uint16_t btnBg = isOn ? relayColors[i] : COLOR_CARD_BG;
     uint16_t btnBorder = isOn ? COLOR_TEXT : COLOR_CARD_BORDER;
 
@@ -1288,7 +1382,7 @@ void updateDisplay() {
   gfx->fillRoundRect(530, 480, 466, 94, 6, COLOR_CARD_BG);
   gfx->drawRoundRect(530, 480, 466, 94, 6, COLOR_CARD_BORDER);
 
-  // Audio Status Header & Mute Button
+  // Audio Status Header
   gfx->setTextColor(COLOR_TEXT);
   gfx->setTextSize(1);
   gfx->setCursor(542, 490);
@@ -1330,7 +1424,7 @@ void updateAnimations() {
 
   // 1. Update active Relay Micro-Visualizers (Only for ON relays to save CPU)
   for (int i = 0; i < 6; i++) {
-    bool isOn = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
+    bool isOn = getRelayState(i);
     if (isOn) {
       int col = i % 2;
       int row = i / 2;
@@ -1349,7 +1443,7 @@ void updateAnimations() {
 }
 
 // ==========================================
-// 11. GT911 CAPACITIVE TOUCH SCREEN DRIVER (1024x600)
+// 12. GT911 CAPACITIVE TOUCH SCREEN DRIVER (1024x600)
 // ==========================================
 unsigned long lastTouchTime = 0;
 
@@ -1427,7 +1521,7 @@ void handleTouch() {
     int rh = 138;
 
     if (x >= rx && x <= (rx + rw) && y >= ry && y <= (ry + rh)) {
-      bool cur = (digitalRead(FOUNTAIN_PINS[i]) == RELAY_ON);
+      bool cur = getRelayState(i);
       handleCommand(String("F") + (i + 1) + (cur ? "_OFF" : "_ON"));
       return;
     }
@@ -1506,18 +1600,17 @@ void handleTouch() {
 #endif
 
 // ==========================================
-// 12. SETUP & MAIN LOOP
+// 13. SETUP & MAIN LOOP
 // ==========================================
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("\n--- Starting Grandview Waterfall Waveshare 7B (1024x600) + MAX98357A I2S Audio Controller ---");
+  Serial.println("\n--- Starting Grandview Waterfall Waveshare 7B (1024x600) + MCP23017 + MAX98357A ---");
 
-  // Initialize Control Pins: Fountain & Gushers ON (HIGH), Fire Pit elements OFF (LOW) at startup
-  for (int i = 0; i < 6; i++) {
-    pinMode(FOUNTAIN_PINS[i], OUTPUT);
-    digitalWrite(FOUNTAIN_PINS[i], (i >= 3) ? RELAY_ON : RELAY_OFF);
-  }
+  // Initialize I2C Bus & MCP23017 16-Bit I/O Expander
+  #if ENABLE_MCP23017
+  initMCP23017();
+  #endif
 
   // Initialize MAX98357A I2S Audio Synthesizer
   #if ENABLE_I2S_AUDIO
@@ -1548,7 +1641,7 @@ void setup() {
   BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(SERVICE_UUID);
   pAdvertising->setScanResponse(true);
-  pAdvertising->setMinPreferred(0x06); // functions that help with iPhone connections
+  pAdvertising->setMinPreferred(0x06);
   pAdvertising->setMinPreferred(0x12);
   BLEDevice::startAdvertising();
   Serial.println("BLE Nordic UART Service Started. Advertising as 'GrandviewWaterfall'");
