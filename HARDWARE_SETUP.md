@@ -4,7 +4,38 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 
 ---
 
-## 📌 Hardware Overview
+## 📌 Architecture & Dual-Bus Overview
+
+The system uses two completely separate hardware buses to avoid pin conflicts and ensure maximum audio fidelity:
+
+```
++---------------------------------------------------------------------------------------------------+
+|                                 WAVESHARE ESP32-S3-TOUCH-LCD-7B                                   |
++---------------------------------------------------------------------------------------------------+
+|                                                                                                   |
+|  [ 1. I2S DIGITAL AUDIO BUS (Inter-IC Sound) ] ---> Uses Hardware I2S DMA peripheral             |
+|       - GPIO 19 : I2S_BCLK (Bit Clock)                                                            |
+|       - GPIO 20 : I2S_LRC  (Word Select / Left-Right Frame Clock)                                 |
+|       - GPIO 13 : I2S_DIN  (Serial PCM Audio Data Stream)                                         |
+|       ===> Connected EXCLUSIVELY to MAX98357A I2S Mono Class-D Amplifier                          |
+|                                                                                                   |
+|  [ 2. I2C SERIAL CONTROL BUS (Inter-Integrated Circuit) ] ---> Uses Hardware Wire interface       |
+|       - GPIO 8  : I2C_SDA (Serial Data)                                                           |
+|       - GPIO 9  : I2C_SCL (Serial Clock)                                                          |
+|       ===> Shared by:                                                                             |
+|            ├── GT911 Touch Controller (I2C: 0x5D / 0x14)                                          |
+|            ├── CH422G Display Power/Backlight Expander (I2C: 0x24 / 0x38)                         |
+|            └── MCP23017 16-Channel Relay I/O Expander (I2C: 0x20)                                 |
+|                                                                                                   |
+|  [ 3. PARALLEL RGB DISPLAY BUS ] ---> 16-Bit RGB565 + 4 Sync Pins (GPIO 0 - 48 internal)          |
+|       ===> ST7262 1024x600 High-Definition IPS Panel                                              |
+|                                                                                                   |
++---------------------------------------------------------------------------------------------------+
+```
+
+---
+
+## 📌 Hardware Specifications
 
 | Component | Specification |
 | :--- | :--- |
@@ -12,21 +43,39 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 | **Memory** | 16 MB Flash, 8 MB Octal (OPI) PSRAM |
 | **Display Panel** | 7.0-inch IPS LCD (**1024 × 600 pixels**, 65K colors, 170° viewing angle) |
 | **Display Controller** | ST7262 / ST7701 (Parallel RGB interface) |
-| **Touch Controller** | GT911 Capacitive Touch (5-point multi-touch, 1024×600, I2C @ `0x5D` / `0x14`) |
-| **I/O Expander (Display)** | CH422G (I2C @ `0x24` / `0x38` - LCD VDD, Backlight, Touch Reset) |
-| **I/O Expander (Relays)** | **MCP23017 16-Bit I2C Module** (I2C @ `0x20` on shared I2C bus: `GPIO 8` SDA, `GPIO 9` SCL) |
-| **Audio Amplifier** | **MAX98357A I2S Mono Class-D Amp** (Up to 3.2W into 4Ω / 8Ω speaker) |
+| **Touch Controller** | GT911 Capacitive Touch (5-point multi-touch, 1024×600, **I2C** @ `0x5D` / `0x14`) |
+| **I/O Expander (Display)** | CH422G (**I2C** @ `0x24` / `0x38` - LCD VDD, Backlight, Touch Reset) |
+| **I/O Expander (Relays)** | **MCP23017 16-Bit I2C Module** (**I2C** @ `0x20` on shared I2C bus: `GPIO 8` SDA, `GPIO 9` SCL) |
+| **Audio Amplifier** | **MAX98357A I2S Mono Class-D Amp** (**I2S Bus**: `GPIO 19` BCLK, `GPIO 20` LRC, `GPIO 13` DIN) |
 | **Wireless** | Wi-Fi (802.11 b/g/n) & Bluetooth 5.0 LE (BLE) |
 | **Power Input** | 5V via USB-C (UART / USB) or PH2.0 3.7V Lithium Battery interface |
 
 ---
 
-## 🔌 Pinout & Wiring Table
+## 🔌 Pinout & Wiring Tables
 
-### 1. MCP23017 16-Bit I2C I/O Expander Module Wiring
-The MCP23017 connects to the ESP32-S3 via the shared **I2C Bus (Header P4)** and controls all 6 relays, leaving 10 spare GPIOs for expansion:
+### 1. MAX98357A I2S Mono Audio Amplifier Wiring (I2S Digital Audio Bus)
+> [!NOTE]
+> The MAX98357A is an **I2S DAC & Amplifier** (Inter-IC Sound). It uses the ESP32-S3 hardware **I2S peripheral** (`driver/i2s.h`) for high-speed digital audio streaming, **NOT** the I2C control bus.
 
-| MCP23017 Pin | Function | Connection / Destination | Notes |
+| MAX98357A Pin | Signal | ESP32-S3 Pin / Terminal | Notes |
+| :--- | :--- | :--- | :--- |
+| **VIN** | Power (3.3V – 5V) | `5V` (or `3.3V`) Terminal | 5V recommended for max volume / 3.2W output |
+| **GND** | Ground | `GND` Terminal | Common system ground |
+| **BCLK** | I2S Bit Clock | `GPIO 19` (CAN RX Terminal) | I2S Bit Clock (22.05 kHz audio stream) |
+| **LRC** / **WS** | I2S Word Select / Frame Clock | `GPIO 20` (CAN TX Terminal) | I2S Left-Right Frame Clock |
+| **DIN** | I2S Serial Audio Data | `GPIO 13` (SPI MISO Header) | I2S Digital PCM Data stream |
+| **GAIN** | Gain Setting | *Leave Floating (Unconnected)* | Default: 9dB gain (GND = 12dB, VDD = 3dB) |
+| **SD** | Shutdown / Channel Select | *Leave Floating (Unconnected)* | Default: Downmixes (L + R)/2 to Mono |
+| **+ / -** | Speaker Outputs | 4Ω–8Ω Speaker (up to 3.2W) | Connect directly to 4Ω–8Ω speaker |
+
+---
+
+### 2. MCP23017 16-Bit I/O Expander Module Wiring (I2C Serial Control Bus)
+> [!NOTE]
+> The MCP23017 connects to the shared **I2C Bus** (`GPIO 8` SDA, `GPIO 9` SCL) alongside the onboard GT911 touch controller and CH422G power expander.
+
+| MCP23017 Pin | Signal | Connection / Destination | Notes |
 | :--- | :--- | :--- | :--- |
 | **VDD / VCC** | Power (3.3V – 5V) | `5V` (or `3.3V`) Terminal | 5V recommended when driving 5V relay coils |
 | **VSS / GND** | Ground | `GND` Terminal | Common ground |
@@ -42,22 +91,6 @@ The MCP23017 connects to the ESP32-S3 via the shared **I2C Bus (Header P4)** and
 | **GPA5** (Pin 26) | Output Channel 6 | Relay 6: **North Gusher** | Starts **ON** (`HIGH`) |
 | **GPA6, GPA7** | Output Channels 7 & 8 | *Spare / Expansion Channels* | Ready for future features |
 | **GPB0 – GPB7** | Port B Channels 1–8 | *Spare / Expansion Channels* | Ready for future features / digital inputs |
-
----
-
-### 2. MAX98357A I2S Mono Audio Amplifier Wiring
-The MAX98357A connects to the ESP32-S3 via digital I2S audio interface:
-
-| MAX98357A Pin | Function | ESP32-S3 Pin / Terminal | Notes |
-| :--- | :--- | :--- | :--- |
-| **VIN** | Power Supply (3.3V – 5V) | `5V` (or `3.3V`) Terminal | 5V recommended for max volume / 3.2W output |
-| **GND** | Ground | `GND` Terminal | Common system ground |
-| **BCLK** | Bit Clock | `GPIO 19` (CAN RX Terminal) | I2S Bit Clock |
-| **LRC** / **WS** | Word Select / Left-Right Clock | `GPIO 20` (CAN TX Terminal) | I2S Frame / Sync Clock |
-| **DIN** | Serial Audio Data In | `GPIO 13` (SPI MISO Header) | I2S PCM Data stream |
-| **GAIN** | Gain Setting | *Leave Floating (Unconnected)* | Default: 9dB gain (GND = 12dB, VDD = 3dB) |
-| **SD** | Shutdown / Channel Select | *Leave Floating (Unconnected)* | Default: Downmixes (L + R)/2 to Mono |
-| **+ / -** | Speaker Outputs | 4Ω–8Ω Speaker (up to 3.2W) | Connect directly to 4Ω–8Ω speaker |
 
 ---
 
@@ -100,7 +133,7 @@ The MAX98357A connects to the ESP32-S3 via digital I2S audio interface:
 Open **Tools** $\rightarrow$ **Manage Libraries...** and install:
 - **`GFX Library for Arduino`** by *Moon On Our Nation* (`Arduino_GFX_Library`)
 
-*(Note: MCP23017 and MAX98357A use built-in hardware I2C `Wire` and ESP32 `driver/i2s.h` - no additional third-party audio/I2C libraries required!)*
+*(Note: MCP23017 and MAX98357A use built-in hardware I2C `Wire` and ESP32 hardware `driver/i2s.h` - no extra third-party libraries required!)*
 
 ### 3. Board Settings (Tools Menu)
 Configure the following settings under the **Tools** menu in Arduino IDE:

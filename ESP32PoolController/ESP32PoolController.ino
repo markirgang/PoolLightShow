@@ -51,18 +51,20 @@
 #define LCD_WIDTH   1024
 #define LCD_HEIGHT  600
 
-// Waveshare ESP32-S3-Touch-LCD-7B I2C Bus & Touch Pins
-#define I2C_SDA_PIN      8
-#define I2C_SCL_PIN      9
-#define TOUCH_INT_PIN    4
+// ==========================================
+// 1. HARDWARE BUS & PIN DEFINITIONS
+// ==========================================
+
+// --- [A] I2C SERIAL CONTROL BUS (Shared by GT911 Touch, CH422G Expander, MCP23017 Expander) ---
+#define I2C_SDA_PIN      8   // I2C Serial Data (Header P4)
+#define I2C_SCL_PIN      9   // I2C Serial Clock (Header P4)
+#define TOUCH_INT_PIN    4   // GT911 Touch Interrupt
 #define GT911_I2C_ADDR_1 0x5D
 #define GT911_I2C_ADDR_2 0x14
 #define CH422G_I2C_SYS   0x24
 #define CH422G_I2C_EXIO  0x38
 
-// ==========================================
-// MCP23017 16-BIT I/O EXPANDER REGISTERS
-// ==========================================
+// MCP23017 16-Bit I2C I/O Expander (Relays 1-6 on GPA0-GPA5)
 #define MCP23017_DEFAULT_ADDR 0x20  // A0=GND, A1=GND, A2=GND
 #define MCP23017_IODIRA       0x00  // Port A Direction: 0=Output, 1=Input
 #define MCP23017_IODIRB       0x01  // Port B Direction: 0=Output, 1=Input
@@ -74,22 +76,14 @@
 uint8_t mcp23017_addr = MCP23017_DEFAULT_ADDR;
 bool mcp23017_detected = false;
 
-// Fallback Direct Relay GPIO Pin Definitions (if MCP23017 is not connected)
-#define PIN_FIRE_PIT          11  // Relay 1
-#define PIN_FIRE_PIT_SPILLWAY 12  // Relay 2
-#define PIN_FIRE_PIT_LIGHT    13  // Relay 3 (or Audio DOUT)
-#define PIN_FOUNTAIN          15  // Relay 4
-#define PIN_SOUTH_GUSHER      16  // Relay 5
-#define PIN_NORTH_GUSHER      6   // Relay 6
-
-const int FALLBACK_FOUNTAIN_PINS[6] = {
-  PIN_FIRE_PIT, 
-  PIN_FIRE_PIT_SPILLWAY, 
-  PIN_FIRE_PIT_LIGHT, 
-  PIN_FOUNTAIN, 
-  PIN_SOUTH_GUSHER, 
-  PIN_NORTH_GUSHER
-};
+// --- [B] I2S DIGITAL AUDIO BUS (Dedicated to MAX98357A I2S Mono Class-D Amplifier) ---
+// Note: Uses ESP32-S3 Hardware I2S Peripheral & DMA Controller (driver/i2s.h), NOT I2C!
+#define I2S_BCLK_PIN     19  // I2S Bit Clock (CAN RX Terminal)
+#define I2S_LRC_PIN      20  // I2S Left-Right Word Select / Frame Clock (CAN TX Terminal)
+#define I2S_DOUT_PIN     13  // I2S Serial Audio Data Out (DIN) (SPI MISO Header)
+#define I2S_SAMPLE_RATE  22050
+#define I2S_PORT         I2S_NUM_0
+#define AUDIO_BUF_SIZE   256
 
 // State of MCP23017 Port A & Port B
 // Default: GPA0..GPA2=OFF (Fire elements), GPA3..GPA5=ON (Fountain & Gushers) -> 0b00111000 = 0x38
@@ -98,14 +92,6 @@ uint8_t portB_state = 0x00;
 
 // Relay States Cache (Indices 0..5)
 bool relayStates[6] = {false, false, false, true, true, true};
-
-// MAX98357A I2S Mono Audio Amplifier Pins
-#define I2S_BCLK_PIN     19  // Bit Clock (CAN RX / Header)
-#define I2S_LRC_PIN      20  // Left-Right Word Select (CAN TX / Header)
-#define I2S_DOUT_PIN     13  // Serial Data (DIN) (SPI MISO / Header)
-#define I2S_SAMPLE_RATE  22050
-#define I2S_PORT         I2S_NUM_0
-#define AUDIO_BUF_SIZE   256
 
 // Active High Relay Logic Definitions (HIGH = ON, LOW = OFF)
 const int RELAY_ON = HIGH;
