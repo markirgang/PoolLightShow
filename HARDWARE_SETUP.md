@@ -1,6 +1,6 @@
-# Waveshare ESP32-S3 7.0" Touch LCD Display (Version 7B) - Hardware Setup & Wiring Guide
+# Waveshare ESP32-S3 7.0" Touch LCD (Version 7B) + MAX98357A I2S Audio - Hardware Setup Guide
 
-This guide details the hardware specifications, pinout mapping, wiring connections, and Arduino IDE configuration for the **Waveshare ESP32-S3 7.0" Capacitive Touch IPS Display (Version 7B: 1024×600 RGB / GT911 / CH422G)**.
+This guide details the hardware specifications, pinout mapping, wiring connections, and Arduino IDE configuration for the **Waveshare ESP32-S3 7.0" Capacitive Touch IPS Display (Version 7B: 1024×600 RGB / GT911 / CH422G)** with integrated **MAX98357A I2S Mono Class-D Audio Amplifier**.
 
 ---
 
@@ -14,6 +14,7 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 | **Display Controller** | ST7262 / ST7701 (Parallel RGB interface) |
 | **Touch Controller** | GT911 Capacitive Touch (5-point multi-touch, 1024×600, I2C @ `0x5D` / `0x14`) |
 | **I/O Expander** | CH422G (I2C @ `0x24` / `0x38` - LCD VDD, Backlight, Touch Reset, SD CS) |
+| **Audio Amplifier** | **MAX98357A I2S Mono Class-D Amp** (Up to 3.2W into 4Ω / 8Ω speaker) |
 | **Wireless** | Wi-Fi (802.11 b/g/n) & Bluetooth 5.0 LE (BLE) |
 | **Expansion Terminals** | RS485 (PH2.0), CAN (PH2.0), I2C (PH2.0), Sensor AD (PH2.0), TF/SPI Header |
 | **Power Input** | 5V via USB-C (UART / USB) or PH2.0 3.7V Lithium Battery interface |
@@ -22,7 +23,41 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 
 ## 🔌 Pinout & Wiring Table
 
-### 1. Internal Display & Touch Pins (Waveshare Onboard)
+### 1. MAX98357A I2S Mono Audio Amplifier Wiring
+The MAX98357A connects to the ESP32-S3 via digital I2S audio interface (utilizing breakout terminals):
+
+| MAX98357A Pin | Function | ESP32-S3 Pin / Terminal | Notes |
+| :--- | :--- | :--- | :--- |
+| **VIN** | Power Supply (3.3V – 5V) | `5V` (or `3.3V`) Terminal | 5V recommended for max volume / 3.2W output |
+| **GND** | Ground | `GND` Terminal | Common system ground |
+| **BCLK** | Bit Clock | `GPIO 19` (CAN RX Terminal) | I2S Bit Clock |
+| **LRC** / **WS** | Word Select / Left-Right Clock | `GPIO 20` (CAN TX Terminal) | I2S Frame / Sync Clock |
+| **DIN** | Serial Audio Data In | `GPIO 13` (SPI MISO Header) | I2S PCM Data stream |
+| **GAIN** | Gain Setting | *Leave Floating (Unconnected)* | Default: 9dB gain (GND = 12dB, VDD = 3dB) |
+| **SD** | Shutdown / Channel Select | *Leave Floating (Unconnected)* | Default: Downmixes (L + R)/2 to Mono |
+| **+ / -** | Speaker Outputs | 4Ω–8Ω Speaker (up to 3.2W) | Connect directly to 4Ω–8Ω waterproof speaker |
+
+---
+
+### 2. External Relay Module Wiring (6-Channel Relay Board)
+Relays use **Active-HIGH** logic (3.3V logic compatible) and connect to the external breakout terminals:
+
+| Relay # | Target Feature | Waveshare Header / Terminal | ESP32-S3 Pin | Boot State |
+| :--- | :--- | :--- | :--- | :--- |
+| **Relay 1** | Fire Pit | SPI MOSI Header Pin | `GPIO 11` | **OFF** (`LOW`) |
+| **Relay 2** | Fire Pit Spillway | SPI SCK Header Pin | `GPIO 12` | **OFF** (`LOW`) |
+| **Relay 3** | Fire Pit Light | Breakout Header Pin | `GPIO 13` / Configurable | **OFF** (`LOW`) |
+| **Relay 4** | Fountain | RS485 TXD Terminal | `GPIO 15` | **ON** (`HIGH`) |
+| **Relay 5** | South Gusher | RS485 RXD Terminal | `GPIO 16` | **ON** (`HIGH`) |
+| **Relay 6** | North Gusher | Sensor AD Terminal | `GPIO 6` | **ON** (`HIGH`) |
+| **VCC** | Relay Board Power | 5V / VIN Terminal | `5V` | — |
+| **GND** | Ground | Ground Terminal | `GND` | — |
+
+*Note: All GPIO assignments can be configured at the top of `ESP32PoolController.ino`.*
+
+---
+
+### 3. Internal Display & Touch Pins (Waveshare Onboard)
 *These pins are routed internally on the PCB for the 7.0" 1024×600 RGB panel and touch controller:*
 
 - **RGB Data & Clock Bus**:
@@ -47,21 +82,18 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 
 ---
 
-### 2. External Relay Module Wiring (6-Channel Relay Board)
-Relays use **Active-HIGH** logic (3.3V logic compatible) and connect to the external breakout terminals:
+## 🔊 Audio Engine Features
 
-| Relay # | Target Feature | Waveshare Header / Terminal | ESP32-S3 Pin | Boot State |
-| :--- | :--- | :--- | :--- | :--- |
-| **Relay 1** | Fire Pit | SPI MOSI Header Pin | `GPIO 11` | **OFF** (`LOW`) |
-| **Relay 2** | Fire Pit Spillway | SPI SCK Header Pin | `GPIO 12` | **OFF** (`LOW`) |
-| **Relay 3** | Fire Pit Light | SPI MISO Header Pin | `GPIO 13` | **OFF** (`LOW`) |
-| **Relay 4** | Fountain | RS485 TXD Terminal | `GPIO 15` | **ON** (`HIGH`) |
-| **Relay 5** | South Gusher | RS485 RXD Terminal | `GPIO 16` | **ON** (`HIGH`) |
-| **Relay 6** | North Gusher | Sensor AD Terminal | `GPIO 6` | **ON** (`HIGH`) |
-| **VCC** | Relay Board Power | 5V / VIN Terminal | `5V` | — |
-| **GND** | Ground | Ground Terminal | `GND` | — |
-
-*Note: All GPIO pins are configurable via `#define` directives at the top of `ESP32PoolController.ino`.*
+1. **Procedural Waterfall & Fountain Splash Synthesis**:
+   - Filtered pink/brownian noise synthesis with multi-pole resonant filtering simulates the sound of cascading waterfalls, spray droplets, and bubbling geysers.
+   - The acoustic splash level automatically scales dynamically based on how many water features are turned ON.
+   - During Lightshow patterns, the water sound modulates rhythmically in sync with the active fountain choreography steps.
+2. **Interactive UI Animation Sounds**:
+   - Haptic touch clicks on screen taps.
+   - Harmonic 3-tone chimes on scene changes (*Full Paradise*, *Fountains ON*, *Fire Pit Scene*).
+   - Lightshow fanfare and power-down cues.
+3. **Volume & Mute**:
+   - Software digital volume (0–30) and one-tap Mute/Unmute toggle from the touchscreen or BLE.
 
 ---
 
@@ -102,14 +134,3 @@ Configure the following settings under the **Tools** menu in Arduino IDE:
    - Press and release the **RESET** button.
    - Release the **BOOT** button.
 4. Click **Upload** in Arduino IDE.
-
----
-
-## 📱 Android App Connection (BLE)
-
-1. Ensure Bluetooth and Location services are enabled on your Android phone.
-2. Launch the **Pool Controller App**.
-3. Under the **Bluetooth LE / Controller Connection** card, tap **Select Controller (BLE / Classic)**.
-4. Tap **Tap to Scan BLE** to discover peripherals.
-5. Select **GrandviewWaterfall** (`[BLE]`) to connect.
-6. Once connected, status synchronizes in real time across the physical relays, the 7.0" 1024×600 widescreen display, and your phone!

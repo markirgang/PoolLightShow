@@ -1,7 +1,9 @@
 /*
  * ESP32-S3 Pool Fountain & Fire Controller with Waveshare 7.0" Touch Display (Version 7B)
+ * Integrated MAX98357A I2S Mono Audio Engine (Water Splash & Animation Sounds)
  * 
  * Hardware: Waveshare ESP32-S3-Touch-LCD-7B (1024x600 RGB IPS Display + GT911 Touch + CH422G IO Expander)
+ * Audio Amplifier: MAX98357A I2S Mono Class-D Amp (GPIO 19 BCLK, GPIO 20 LRC, GPIO 13 DOUT)
  * Microcontroller: ESP32-S3-WROOM-1-N16R8 (16MB Flash, 8MB Octal PSRAM)
  * Connectivity: Bluetooth Low Energy 5.0 (Nordic UART Service - NUS)
  * Device Name: "GrandviewWaterfall"
@@ -9,13 +11,16 @@
  * Controls 6 relays (Active-HIGH logic):
  * 1. Fire Pit (Pin 11 / Configurable) - starts OFF
  * 2. Fire Pit Spillway (Pin 12 / Configurable) - starts OFF
- * 3. Fire Pit Light (Pin 13 / Configurable) - starts OFF
+ * 3. Fire Pit Light (Pin 13 / Configurable) - starts OFF (or audio DOUT)
  * 4. Fountain (Pin 15 / Configurable) - starts ON
  * 5. South Gusher (Pin 16 / Configurable) - starts ON
  * 6. North Gusher (Pin 6 / Configurable) - starts ON
  * 
- * Display: 7.0" 1024x600 RGB IPS LCD (ST7262 Parallel RGB) + GT911 Capacitive Touch (I2C)
- * Backlight & Power Peripherals: CH422G I/O Expander on I2C (Address 0x24 / 0x38)
+ * Audio Engine:
+ * - Real-time procedural waterfall cascade, fountain spray jet & gusher splash synthesis
+ * - Lightshow-reactive dynamic acoustic surge
+ * - Interactive UI tactile touch clicks, harmonic scene chimes & lightshow fanfares
+ * - Software digital volume (0-30) and master mute toggle
  */
 
 #include <Arduino.h>
@@ -24,6 +29,8 @@
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#include <driver/i2s.h>
+#include <math.h>
 
 // ==========================================
 // 1. CONFIGURATION & PIN DEFINITIONS
@@ -31,6 +38,9 @@
 
 // Enable or disable onboard GUI display (Set to 1 for Waveshare 7.0" 7B Display)
 #define ENABLE_DISPLAY 1
+
+// Enable MAX98357A I2S Audio Engine
+#define ENABLE_I2S_AUDIO 1
 
 // Screen Resolution Constants for Waveshare Version 7B
 #define LCD_WIDTH   1024
@@ -63,6 +73,14 @@ const int FOUNTAIN_PINS[6] = {
 #define CH422G_I2C_SYS   0x24
 #define CH422G_I2C_EXIO  0x38
 
+// MAX98357A I2S Mono Audio Amplifier Pins
+#define I2S_BCLK_PIN     19  // Bit Clock (CAN RX / Header)
+#define I2S_LRC_PIN      20  // Left-Right Word Select (CAN TX / Header)
+#define I2S_DOUT_PIN     13  // Serial Data (DIN) (SPI MISO / Header)
+#define I2S_SAMPLE_RATE  22050
+#define I2S_PORT         I2S_NUM_0
+#define AUDIO_BUF_SIZE   256
+
 // Active High Relay Logic Definitions (HIGH = ON, LOW = OFF)
 const int RELAY_ON = HIGH;
 const int RELAY_OFF = LOW;
@@ -81,7 +99,7 @@ bool oldDeviceConnected = false;
 String bleRxBuffer = "";
 
 // ==========================================
-// 3. STATE VARIABLES
+// 3. STATE VARIABLES & AUDIO DEFINITIONS
 // ==========================================
 // Fountain & Gushers default ON at bootup (Pins 15, 16, 6), Fire Pit elements default OFF (Pins 11, 12, 13)
 bool originalFountainStates[6] = {false, false, false, true, true, true};
@@ -94,6 +112,23 @@ unsigned long lastStepTime = 0;
 int showStep = 0;
 bool showLoop = true;   // default to true
 
+// Audio Engine State Variables
+int audioVolume = 20;   // 0 to 30 (default ~66%)
+bool audioMuted = false;
+
+enum SoundEffectType {
+  SOUND_NONE = 0,
+  SOUND_CLICK,      // Short haptic touch click
+  SOUND_CHIME,      // 3-tone harmonic chime (C5 -> E5 -> G5)
+  SOUND_FANFARE,    // Ascending melody for lightshow start
+  SOUND_OFF,        // Descending standby tone
+  SOUND_SPLASH_BURST// Energetic water surge burst
+};
+
+volatile SoundEffectType currentSfx = SOUND_NONE;
+volatile int sfxSampleIdx = 0;
+volatile int sfxDurationSamples = 0;
+
 // Forward Declarations
 void sendStatus();
 void sendBleMessage(String msg);
@@ -102,9 +137,246 @@ void initDisplayAndTouch();
 void updateDisplay();
 void updateAnimations();
 void handleTouch();
+void initI2SAudio();
+void playUiSound(SoundEffectType sound);
 
 // ==========================================
-// 4. DISPLAY DRIVER SETUP (Arduino_GFX for 1024x600 7B)
+// 4. MAX98357A I2S AUDIO ENGINE & SYNTHESIS
+// ==========================================
+#if ENABLE_I2S_AUDIO
+
+TaskHandle_t audioTaskHandle = NULL;
+
+// Pink / Brownian noise state variables
+static uint32_t noiseRandSeed = 22222;
+static float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f;
+static float lpFilter1 = 0.0f, lpFilter2 = 0.0f;
+static float lpGusher = 0.0f;
+static float flameNoise = 0.0f;
+
+// Fast uniform random float (-1.0 to 1.0)
+inline float fastRandom() {
+  noiseRandSeed = (noiseRandSeed * 1664525u + 1013904223u);
+  return ((float)(noiseRandSeed & 0x00FFFFFF) / 8388608.0f) - 1.0f;
+}
+
+void playUiSound(SoundEffectType sound) {
+  currentSfx = sound;
+  sfxSampleIdx = 0;
+  switch (sound) {
+    case SOUND_CLICK:
+      sfxDurationSamples = I2S_SAMPLE_RATE / 25; // ~40ms click
+      break;
+    case SOUND_CHIME:
+      sfxDurationSamples = I2S_SAMPLE_RATE * 3 / 4; // ~750ms 3-tone chime
+      break;
+    case SOUND_FANFARE:
+      sfxDurationSamples = I2S_SAMPLE_RATE; // ~1000ms fanfare
+      break;
+    case SOUND_OFF:
+      sfxDurationSamples = I2S_SAMPLE_RATE / 2; // ~500ms shutdown tone
+      break;
+    case SOUND_SPLASH_BURST:
+      sfxDurationSamples = I2S_SAMPLE_RATE / 3; // ~330ms splash burst
+      break;
+    default:
+      sfxDurationSamples = 0;
+      break;
+  }
+}
+
+// Procedural Audio Synthesizer Task
+void audioSynthesizerTask(void *param) {
+  int16_t sampleBuffer[AUDIO_BUF_SIZE * 2]; // 16-bit Stereo (L+R for MAX98357A mono downmix)
+  size_t bytesWritten = 0;
+
+  float phase = 0.0f;
+
+  while (true) {
+    bool firePitOn = (digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON);
+    bool spillwayOn = (digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON);
+    bool fountainOn = (digitalRead(FOUNTAIN_PINS[3]) == RELAY_ON);
+    bool southGusherOn = (digitalRead(FOUNTAIN_PINS[4]) == RELAY_ON);
+    bool northGusherOn = (digitalRead(FOUNTAIN_PINS[5]) == RELAY_ON);
+
+    // Calculate total water feature intensity
+    int activeWaterCount = (spillwayOn ? 1 : 0) + (fountainOn ? 2 : 0) + (southGusherOn ? 2 : 0) + (northGusherOn ? 2 : 0);
+    float targetWaterGain = (activeWaterCount > 0 && !audioMuted) ? (0.25f + 0.12f * activeWaterCount) : 0.0f;
+    if (showActive) targetWaterGain *= 1.35f; // Extra dynamic during lightshows
+
+    float digitalVol = (audioMuted || audioVolume == 0) ? 0.0f : ((float)audioVolume / 30.0f);
+
+    for (int i = 0; i < AUDIO_BUF_SIZE; i++) {
+      float white = fastRandom();
+
+      // Pink noise filter (Paul Kellet's algorithm)
+      b0 = 0.99886f * b0 + white * 0.0555179f;
+      b1 = 0.99332f * b1 + white * 0.0750759f;
+      b2 = 0.96900f * b2 + white * 0.1538520f;
+      float pink = b0 + b1 + b2 + white * 0.5362f;
+
+      // 1. Waterfall & Cascade Low-Pass Rumble
+      lpFilter1 += 0.08f * (pink - lpFilter1);
+      float cascadeSound = lpFilter1;
+
+      // 2. Fountain Spray High-Pass / Band-Pass Droplets
+      float spraySound = (white - lpFilter1) * 0.45f;
+
+      // 3. Gusher Geyser Resonant Bubbling Churn
+      lpGusher += 0.035f * (pink - lpGusher);
+      float gusherSound = lpGusher * 1.6f;
+
+      // Combine water components based on active relays
+      float waterMix = 0.0f;
+      if (spillwayOn)   waterMix += cascadeSound * 0.8f;
+      if (fountainOn)   waterMix += (spraySound * 0.9f + cascadeSound * 0.5f);
+      if (southGusherOn || northGusherOn) waterMix += (gusherSound * 1.1f + spraySound * 0.6f);
+
+      // Lightshow sync pulses
+      if (showActive) {
+        float lfo = sinf((float)millis() * 0.008f) * 0.35f + 0.65f;
+        waterMix *= lfo;
+      }
+
+      float totalSample = waterMix * targetWaterGain;
+
+      // Optional subtle Fire Pit Crackle
+      if (firePitOn && !audioMuted) {
+        if (fabsf(fastRandom()) > 0.988f) {
+          flameNoise = fastRandom() * 0.6f;
+        } else {
+          flameNoise *= 0.85f;
+        }
+        totalSample += flameNoise * 0.35f;
+      }
+
+      // 4. UI Sound Effects Generation
+      if (currentSfx != SOUND_NONE && sfxSampleIdx < sfxDurationSamples) {
+        float sfxSample = 0.0f;
+        float progress = (float)sfxSampleIdx / (float)sfxDurationSamples;
+
+        switch (currentSfx) {
+          case SOUND_CLICK: {
+            // Crisp dampened 1200Hz click
+            float env = 1.0f - progress;
+            sfxSample = sinf(2.0f * (float)M_PI * 1200.0f * ((float)sfxSampleIdx / (float)I2S_SAMPLE_RATE)) * env * 0.9f;
+            break;
+          }
+          case SOUND_CHIME: {
+            // Harmonic 3-tone chime (C5 523Hz, E5 659Hz, G5 784Hz)
+            float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
+            float env = expf(-progress * 3.8f);
+            float note1 = sinf(2.0f * (float)M_PI * 523.25f * t);
+            float note2 = (progress > 0.25f) ? sinf(2.0f * (float)M_PI * 659.25f * t) : 0.0f;
+            float note3 = (progress > 0.50f) ? sinf(2.0f * (float)M_PI * 783.99f * t) : 0.0f;
+            sfxSample = (note1 + note2 * 0.9f + note3 * 1.1f) * env * 0.4f;
+            break;
+          }
+          case SOUND_FANFARE: {
+            // Ascending celebratory fanfare (523 -> 659 -> 784 -> 1046 Hz)
+            float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
+            float freq = 523.25f;
+            if (progress > 0.75f) freq = 1046.50f;
+            else if (progress > 0.50f) freq = 783.99f;
+            else if (progress > 0.25f) freq = 659.25f;
+            float env = expf(-fmodf(progress * 4.0f, 1.0f) * 2.5f);
+            sfxSample = sinf(2.0f * (float)M_PI * freq * t) * env * 0.5f;
+            break;
+          }
+          case SOUND_OFF: {
+            // Descending soft power-down tone (659Hz -> 392Hz)
+            float t = (float)sfxSampleIdx / (float)I2S_SAMPLE_RATE;
+            float freq = (progress < 0.5f) ? 659.25f : 392.0f;
+            float env = expf(-fmodf(progress * 2.0f, 1.0f) * 3.0f);
+            sfxSample = sinf(2.0f * (float)M_PI * freq * t) * env * 0.45f;
+            break;
+          }
+          case SOUND_SPLASH_BURST: {
+            // Rapid high-energy splash burst
+            float env = 1.0f - progress;
+            sfxSample = (pink * 0.8f + white * 0.6f) * env * 0.85f;
+            break;
+          }
+          default:
+            break;
+        }
+
+        totalSample += sfxSample;
+        sfxSampleIdx++;
+        if (sfxSampleIdx >= sfxDurationSamples) {
+          currentSfx = SOUND_NONE;
+        }
+      }
+
+      // Master Volume & Soft Clipping Limiter
+      totalSample *= digitalVol;
+      if (totalSample > 0.95f) totalSample = 0.95f;
+      if (totalSample < -0.95f) totalSample = -0.95f;
+
+      int16_t pcmVal = (int16_t)(totalSample * 32767.0f);
+
+      // Stereo duplicate (MAX98357A decodes Left or Right channel)
+      sampleBuffer[i * 2] = pcmVal;
+      sampleBuffer[i * 2 + 1] = pcmVal;
+    }
+
+    i2s_write(I2S_PORT, sampleBuffer, sizeof(sampleBuffer), &bytesWritten, portMAX_DELAY);
+  }
+}
+
+void initI2SAudio() {
+  i2s_config_t i2s_config = {
+    .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),
+    .sample_rate = I2S_SAMPLE_RATE,
+    .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
+    .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT,
+    .communication_format = I2S_COMM_FORMAT_STAND_I2S,
+    .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
+    .dma_buf_count = 6,
+    .dma_buf_len = AUDIO_BUF_SIZE,
+    .use_apll = false,
+    .tx_desc_auto_clear = true,
+    .fixed_mclk = 0
+  };
+
+  i2s_pin_config_t pin_config = {
+    .bck_io_num = I2S_BCLK_PIN,
+    .ws_io_num = I2S_LRC_PIN,
+    .data_out_num = I2S_DOUT_PIN,
+    .data_in_num = I2S_PIN_NO_CHANGE
+  };
+
+  esp_err_t err = i2s_driver_install(I2S_PORT, &i2s_config, 0, NULL);
+  if (err != ESP_OK) {
+    Serial.printf("Failed to install I2S driver: %d\n", err);
+    return;
+  }
+
+  err = i2s_set_pin(I2S_PORT, &pin_config);
+  if (err != ESP_OK) {
+    Serial.printf("Failed to set I2S pins: %d\n", err);
+    return;
+  }
+
+  i2s_zero_dma_buffer(I2S_PORT);
+
+  // Spawn non-blocking audio synthesizer task on Core 0 (leaving Core 1 for UI / animations)
+  xTaskCreatePinnedToCore(
+    audioSynthesizerTask,
+    "AudioSynthTask",
+    4096,
+    NULL,
+    2,
+    &audioTaskHandle,
+    0
+  );
+
+  Serial.println("MAX98357A I2S Mono Audio Engine Initialized (Water Sound & SFX Synthesizer Active).");
+}
+#endif
+
+// ==========================================
+// 5. DISPLAY DRIVER SETUP (Arduino_GFX for 1024x600 7B)
 // ==========================================
 #if ENABLE_DISPLAY
 #if __has_include(<Arduino_GFX_Library.h>)
@@ -133,7 +405,7 @@ bool gfxAvailable = false;
 #endif
 
 // ==========================================
-// 5. STATUS & BLE TRANSMISSION
+// 6. STATUS & BLE TRANSMISSION
 // ==========================================
 void sendBleMessage(String msg) {
   if (deviceConnected && pTxCharacteristic != NULL) {
@@ -144,7 +416,7 @@ void sendBleMessage(String msg) {
 }
 
 void sendStatus() {
-  // Format: STATUS:f1,f2,f3,f4,f5,f6,showActive,showSong,showVolume,showLoop,isMusicPlaying,musicTrack,isLoopAllSongs
+  // Format: STATUS:f1,f2,f3,f4,f5,f6,showActive,showSong,audioVolume,showLoop,audioMuted,0,0
   String status = "STATUS:";
   status += String(digitalRead(FOUNTAIN_PINS[0]) == RELAY_ON ? "1" : "0") + ",";
   status += String(digitalRead(FOUNTAIN_PINS[1]) == RELAY_ON ? "1" : "0") + ",";
@@ -154,11 +426,11 @@ void sendStatus() {
   status += String(digitalRead(FOUNTAIN_PINS[5]) == RELAY_ON ? "1" : "0") + ",";
   status += String(showActive ? "1" : "0") + ",";
   status += String(activeShow) + ",";
-  status += "0,"; // Volume removed (placeholder for compatibility)
+  status += String(audioVolume) + ",";
   status += String(showLoop ? "1" : "0") + ",";
-  status += "0,"; // isMusicPlaying removed
-  status += "0,"; // activeMusicTrack removed
-  status += "0";  // musicLoopAll removed
+  status += String(audioMuted ? "1" : "0") + ",";
+  status += "0,";
+  status += "0";
   
   sendBleMessage(status);
   
@@ -171,7 +443,7 @@ void sendStatus() {
 }
 
 // ==========================================
-// 6. LIGHTSHOW PATTERNS
+// 7. LIGHTSHOW PATTERNS
 // ==========================================
 void stopLightshow() {
   showActive = false;
@@ -182,6 +454,10 @@ void stopLightshow() {
     digitalWrite(FOUNTAIN_PINS[i], originalFountainStates[i] ? RELAY_ON : RELAY_OFF);
   }
   
+  #if ENABLE_I2S_AUDIO
+  playUiSound(SOUND_OFF);
+  #endif
+
   Serial.println("Fountain & Gusher pattern stopped. Restored fountain states.");
   sendStatus();
 }
@@ -334,7 +610,7 @@ void updateLightshow() {
 }
 
 // ==========================================
-// 7. COMMAND PROCESSOR
+// 8. COMMAND PROCESSOR
 // ==========================================
 void handleCommand(String cmd) {
   cmd.trim();
@@ -346,33 +622,51 @@ void handleCommand(String cmd) {
   if (cmd == "F1_ON") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
     Serial.println("Fire Pit -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F1_STATE:1");
     sendStatus();
   } else if (cmd == "F1_OFF") {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_OFF);
     Serial.println("Fire Pit -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F1_STATE:0");
     sendStatus();
   } 
   else if (cmd == "F2_ON") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
     Serial.println("Fire Pit Spillway -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_SPLASH_BURST);
+    #endif
     sendBleMessage("F2_STATE:1");
     sendStatus();
   } else if (cmd == "F2_OFF") {
     digitalWrite(FOUNTAIN_PINS[1], RELAY_OFF);
     Serial.println("Fire Pit Spillway -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F2_STATE:0");
     sendStatus();
   }
   else if (cmd == "F3_ON") {
     digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
     Serial.println("Fire Pit Light -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F3_STATE:1");
     sendStatus();
   } else if (cmd == "F3_OFF") {
     digitalWrite(FOUNTAIN_PINS[2], RELAY_OFF);
     Serial.println("Fire Pit Light -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F3_STATE:0");
     sendStatus();
   }
@@ -380,12 +674,18 @@ void handleCommand(String cmd) {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
     Serial.println("Fountain -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_SPLASH_BURST);
+    #endif
     sendBleMessage("F4_STATE:1");
     sendStatus();
   } else if (cmd == "F4_OFF") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[3], RELAY_OFF);
     Serial.println("Fountain -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F4_STATE:0");
     sendStatus();
   } 
@@ -393,12 +693,18 @@ void handleCommand(String cmd) {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
     Serial.println("South Gusher -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_SPLASH_BURST);
+    #endif
     sendBleMessage("F5_STATE:1");
     sendStatus();
   } else if (cmd == "F5_OFF") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[4], RELAY_OFF);
     Serial.println("South Gusher -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F5_STATE:0");
     sendStatus();
   } 
@@ -406,12 +712,18 @@ void handleCommand(String cmd) {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
     Serial.println("North Gusher -> ON");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_SPLASH_BURST);
+    #endif
     sendBleMessage("F6_STATE:1");
     sendStatus();
   } else if (cmd == "F6_OFF") {
     if (showActive) stopLightshow();
     digitalWrite(FOUNTAIN_PINS[5], RELAY_OFF);
     Serial.println("North Gusher -> OFF");
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendBleMessage("F6_STATE:0");
     sendStatus();
   }
@@ -420,6 +732,9 @@ void handleCommand(String cmd) {
     digitalWrite(FOUNTAIN_PINS[3], RELAY_ON);
     digitalWrite(FOUNTAIN_PINS[4], RELAY_ON);
     digitalWrite(FOUNTAIN_PINS[5], RELAY_ON);
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CHIME);
+    #endif
     Serial.println("Scene: All Fountains ON");
     sendStatus();
   }
@@ -427,6 +742,9 @@ void handleCommand(String cmd) {
     digitalWrite(FOUNTAIN_PINS[0], RELAY_ON);
     digitalWrite(FOUNTAIN_PINS[1], RELAY_ON);
     digitalWrite(FOUNTAIN_PINS[2], RELAY_ON);
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CHIME);
+    #endif
     Serial.println("Scene: Fire Pit Scene ON");
     sendStatus();
   }
@@ -434,6 +752,9 @@ void handleCommand(String cmd) {
     for (int i = 0; i < 6; i++) {
       digitalWrite(FOUNTAIN_PINS[i], RELAY_ON);
     }
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_FANFARE);
+    #endif
     Serial.println("Scene: All Relays ON");
     sendStatus();
   }
@@ -442,6 +763,9 @@ void handleCommand(String cmd) {
     for (int i = 0; i < 6; i++) {
       digitalWrite(FOUNTAIN_PINS[i], RELAY_OFF);
     }
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_OFF);
+    #endif
     Serial.println("Scene: All Relays OFF");
     sendStatus();
   }
@@ -458,6 +782,10 @@ void handleCommand(String cmd) {
       lastStepTime = 0;
       showStep = 0;
       
+      #if ENABLE_I2S_AUDIO
+      playUiSound(SOUND_FANFARE);
+      #endif
+      
       Serial.print("Started Water Lightshow Pattern: ");
       Serial.println(songIndex);
       sendStatus();
@@ -469,8 +797,29 @@ void handleCommand(String cmd) {
   else if (cmd.startsWith("SET_LOOP:")) {
     int val = cmd.substring(9).toInt();
     showLoop = (val == 1);
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     Serial.print("Loop playback -> ");
     Serial.println(showLoop ? "ON" : "OFF");
+    sendStatus();
+  }
+  else if (cmd.startsWith("SET_AUDIO_VOL:")) {
+    int v = cmd.substring(14).toInt();
+    if (v >= 0 && v <= 30) {
+      audioVolume = v;
+      if (audioVolume > 0) audioMuted = false;
+      #if ENABLE_I2S_AUDIO
+      playUiSound(SOUND_CLICK);
+      #endif
+      sendStatus();
+    }
+  }
+  else if (cmd == "AUDIO_MUTE_TOGGLE") {
+    audioMuted = !audioMuted;
+    #if ENABLE_I2S_AUDIO
+    playUiSound(SOUND_CLICK);
+    #endif
     sendStatus();
   }
   else if (cmd == "QUERY_STATUS") {
@@ -479,12 +828,15 @@ void handleCommand(String cmd) {
 }
 
 // ==========================================
-// 8. BLE SERVER CALLBACKS
+// 9. BLE SERVER CALLBACKS
 // ==========================================
 class MyServerCallbacks: public BLEServerCallbacks {
     void onConnect(BLEServer* pServer) {
       deviceConnected = true;
       Serial.println("BLE Client Connected.");
+      #if ENABLE_I2S_AUDIO
+      playUiSound(SOUND_CHIME);
+      #endif
       #if ENABLE_DISPLAY
       updateDisplay();
       #endif
@@ -519,7 +871,7 @@ class MyCallbacks: public BLECharacteristicCallbacks {
 };
 
 // ==========================================
-// 9. DISPLAY GUI & TOUCH CONTROLLER (1024x600 Widescreen 7B)
+// 10. DISPLAY GUI & TOUCH CONTROLLER (1024x600 Widescreen 7B)
 // ==========================================
 
 #if ENABLE_DISPLAY
@@ -770,7 +1122,7 @@ void updateDisplay() {
   gfx->setTextColor(COLOR_TEXT_MUTED);
   gfx->setTextSize(1);
   gfx->setCursor(20, 40);
-  gfx->print("WAVESHARE 7.0\" ESP32-S3 (1024x600 HD)");
+  gfx->print("WAVESHARE 7.0\" ESP32-S3 | MAX98357A I2S AUDIO");
 
   // Show Active Badge
   if (showActive) {
@@ -887,10 +1239,10 @@ void updateDisplay() {
   }
 
   // ==========================================================
-  // 3. RIGHT PANEL TOP: WATER LIGHTSHOW PATTERNS (x: 518, y: 72, W: 490, H: 290)
+  // 3. RIGHT PANEL TOP: WATER LIGHTSHOW PATTERNS (x: 518, y: 72, W: 490, H: 270)
   // ==========================================================
-  gfx->fillRoundRect(518, 72, 490, 290, 8, 0x0C42);
-  gfx->drawRoundRect(518, 72, 490, 290, 8, COLOR_CARD_BORDER);
+  gfx->fillRoundRect(518, 72, 490, 270, 8, 0x0C42);
+  gfx->drawRoundRect(518, 72, 490, 270, 8, COLOR_CARD_BORDER);
 
   gfx->setTextColor(COLOR_TEXT_MUTED);
   gfx->setTextSize(1);
@@ -903,47 +1255,64 @@ void updateDisplay() {
     int col = p % 2;
     int row = p / 2;
     int px = 530 + col * 236;
-    int py = 106 + row * 40;
+    int py = 104 + row * 38;
     bool isSelected = (showActive && activeShow == (p + 1));
-    drawButton(px, py, 224, 34, patternNames[p], isSelected, COLOR_FOUNTAIN_ON, 1);
+    drawButton(px, py, 224, 32, patternNames[p], isSelected, COLOR_FOUNTAIN_ON, 1);
   }
 
   // Live Choreography Wave Visualizer
-  drawChoreographyVisualizer(530, 192, 466, 56, animTick);
+  drawChoreographyVisualizer(530, 184, 466, 50, animTick);
 
   // Action Buttons: [START / STOP LIGHTSHOW] & [PATTERN LOOP TOGGLE]
-  drawButton(530, 260, 224, 86, showActive ? "STOP SHOW" : "START SHOW", showActive, COLOR_RED, 2);
-  drawButton(766, 260, 230, 86, showLoop ? "LOOP: ON" : "LOOP: OFF", showLoop, 0x4215, 2);
+  drawButton(530, 240, 224, 88, showActive ? "STOP SHOW" : "START SHOW", showActive, COLOR_RED, 2);
+  drawButton(766, 240, 230, 88, showLoop ? "LOOP: ON" : "LOOP: OFF", showLoop, 0x4215, 2);
 
   // ==========================================================
-  // 4. RIGHT PANEL BOTTOM: MASTER SCENES & PRESETS (x: 518, y: 374, W: 490, H: 210)
+  // 4. RIGHT PANEL BOTTOM: MASTER SCENES & AUDIO CONTROLS (x: 518, y: 350, W: 490, H: 234)
   // ==========================================================
-  gfx->fillRoundRect(518, 374, 490, 210, 8, 0x0C42);
-  gfx->drawRoundRect(518, 374, 490, 210, 8, COLOR_CARD_BORDER);
+  gfx->fillRoundRect(518, 350, 490, 234, 8, 0x0C42);
+  gfx->drawRoundRect(518, 350, 490, 234, 8, COLOR_CARD_BORDER);
 
   gfx->setTextColor(COLOR_TEXT_MUTED);
   gfx->setTextSize(1);
-  gfx->setCursor(532, 388);
+  gfx->setCursor(532, 362);
   gfx->print("QUICK SCENE PRESETS & MASTER CONTROLS");
 
   // Master Scene Buttons (2 cols x 2 rows)
-  drawButton(530, 406, 224, 48, "FOUNTAINS ON", false, COLOR_FOUNTAIN_ON, 1);
-  drawButton(766, 406, 230, 48, "FIRE PIT SCENE", false, COLOR_FIRE_ON, 1);
-  drawButton(530, 462, 224, 48, "FULL PARADISE", false, COLOR_ACCENT, 1);
-  drawButton(766, 462, 230, 48, "ALL RELAYS OFF", false, COLOR_RED, 1);
+  drawButton(530, 378, 224, 44, "FOUNTAINS ON", false, COLOR_FOUNTAIN_ON, 1);
+  drawButton(766, 378, 230, 44, "FIRE PIT SCENE", false, COLOR_FIRE_ON, 1);
+  drawButton(530, 428, 224, 44, "FULL PARADISE", false, COLOR_ACCENT, 1);
+  drawButton(766, 428, 230, 44, "ALL RELAYS OFF", false, COLOR_RED, 1);
 
-  // System Diagnostics / Information Footer
-  gfx->fillRoundRect(530, 520, 466, 52, 6, COLOR_CARD_BG);
-  gfx->drawRoundRect(530, 520, 466, 52, 6, COLOR_CARD_BORDER);
-  
+  // MAX98357A Audio & Volume Control Section (y: 480 to 574)
+  gfx->fillRoundRect(530, 480, 466, 94, 6, COLOR_CARD_BG);
+  gfx->drawRoundRect(530, 480, 466, 94, 6, COLOR_CARD_BORDER);
+
+  // Audio Status Header & Mute Button
   gfx->setTextColor(COLOR_TEXT);
   gfx->setTextSize(1);
-  gfx->setCursor(542, 532);
-  gfx->print("STATUS: SYSTEM ACTIVE | 6 RELAYS READY | BLE NUS 5.0");
+  gfx->setCursor(542, 490);
+  if (audioMuted) {
+    gfx->print("AUDIO: MUTED (WATER SPLASH & SFX OFF)");
+  } else {
+    gfx->print("AUDIO: MAX98357A WATER SOUND & SFX ACTIVE");
+  }
 
-  gfx->setTextColor(COLOR_TEXT_MUTED);
-  gfx->setCursor(542, 552);
-  gfx->print("ESP32-S3 Dual-Core LX7 @ 240MHz | 16MB Flash | 8MB OPI PSRAM");
+  // Volume Bar Track
+  int barX = 542;
+  int barY = 506;
+  int barW = 442;
+  int barH = 10;
+  gfx->fillRoundRect(barX, barY, barW, barH, 4, COLOR_BAR_BG);
+  int fillW = (audioMuted || audioVolume == 0) ? 0 : (audioVolume * barW) / 30;
+  if (fillW > 0) {
+    gfx->fillRoundRect(barX, barY, fillW, barH, 4, COLOR_ACCENT);
+  }
+
+  // Audio Buttons: [VOL -], [VOL +], [MUTE TOGGLE]
+  drawButton(542, 524, 136, 40, "VOL -", false, COLOR_CARD_BG, 1);
+  drawButton(690, 524, 136, 40, "VOL +", false, COLOR_CARD_BG, 1);
+  drawButton(838, 524, 146, 40, audioMuted ? "UNMUTE" : "MUTE", audioMuted, COLOR_RED, 1);
   #endif
 }
 
@@ -974,13 +1343,13 @@ void updateAnimations() {
 
   // 2. Update Choreography Wave Visualizer in Lightshow Panel
   if (showActive) {
-    drawChoreographyVisualizer(530, 192, 466, 56, animTick);
+    drawChoreographyVisualizer(530, 184, 466, 50, animTick);
   }
   #endif
 }
 
 // ==========================================
-// 10. GT911 CAPACITIVE TOUCH SCREEN DRIVER (1024x600)
+// 11. GT911 CAPACITIVE TOUCH SCREEN DRIVER (1024x600)
 // ==========================================
 unsigned long lastTouchTime = 0;
 
@@ -1069,9 +1438,9 @@ void handleTouch() {
     int col = p % 2;
     int row = p / 2;
     int px = 530 + col * 236;
-    int py = 106 + row * 40;
+    int py = 104 + row * 38;
     int pw = 224;
-    int ph = 34;
+    int ph = 32;
 
     if (x >= px && x <= (px + pw) && y >= py && y <= (py + ph)) {
       handleCommand(String("PLAY_SHOW:") + (p + 1));
@@ -1079,57 +1448,81 @@ void handleTouch() {
     }
   }
 
-  // 3. Show Start / Stop Button (530, 260, 224, 86)
-  if (x >= 530 && x <= (530 + 224) && y >= 260 && y <= (260 + 86)) {
+  // 3. Show Start / Stop Button (530, 240, 224, 88)
+  if (x >= 530 && x <= (530 + 224) && y >= 240 && y <= (240 + 88)) {
     if (showActive) handleCommand("STOP_SHOW");
     else handleCommand("PLAY_SHOW:1");
     return;
   }
 
-  // Show Loop Toggle Button (766, 260, 230, 86)
-  if (x >= 766 && x <= (766 + 230) && y >= 260 && y <= (260 + 86)) {
+  // Show Loop Toggle Button (766, 240, 230, 88)
+  if (x >= 766 && x <= (766 + 230) && y >= 240 && y <= (240 + 88)) {
     handleCommand(String("SET_LOOP:") + (showLoop ? "0" : "1"));
     return;
   }
 
   // 4. Quick Scene Presets
-  // Fountains ON: (530, 406, 224, 48)
-  if (x >= 530 && x <= (530 + 224) && y >= 406 && y <= (406 + 48)) {
+  // Fountains ON: (530, 378, 224, 44)
+  if (x >= 530 && x <= (530 + 224) && y >= 378 && y <= (378 + 44)) {
     handleCommand("SCENE_FOUNTAINS_ON");
     return;
   }
-  // Fire Pit Scene: (766, 406, 230, 48)
-  if (x >= 766 && x <= (766 + 230) && y >= 406 && y <= (406 + 48)) {
+  // Fire Pit Scene: (766, 378, 230, 44)
+  if (x >= 766 && x <= (766 + 230) && y >= 378 && y <= (378 + 44)) {
     handleCommand("SCENE_FIRE_ON");
     return;
   }
-  // Full Paradise: (530, 462, 224, 48)
-  if (x >= 530 && x <= (530 + 224) && y >= 462 && y <= (462 + 48)) {
+  // Full Paradise: (530, 428, 224, 44)
+  if (x >= 530 && x <= (530 + 224) && y >= 428 && y <= (428 + 44)) {
     handleCommand("SCENE_ALL_ON");
     return;
   }
-  // All Relays OFF: (766, 462, 230, 48)
-  if (x >= 766 && x <= (766 + 230) && y >= 462 && y <= (462 + 48)) {
+  // All Relays OFF: (766, 428, 230, 44)
+  if (x >= 766 && x <= (766 + 230) && y >= 428 && y <= (428 + 44)) {
     handleCommand("SCENE_ALL_OFF");
     return;
+  }
+
+  // 5. MAX98357A Audio Controls (y: 524 to 564)
+  if (y >= 524 && y <= 564) {
+    // Vol -: (542, 524, 136, 40)
+    if (x >= 542 && x <= (542 + 136)) {
+      if (audioVolume > 0) handleCommand(String("SET_AUDIO_VOL:") + (audioVolume - 2));
+      return;
+    }
+    // Vol +: (690, 524, 136, 40)
+    if (x >= 690 && x <= (690 + 136)) {
+      if (audioVolume < 30) handleCommand(String("SET_AUDIO_VOL:") + (audioVolume + 2));
+      return;
+    }
+    // Mute / Unmute: (838, 524, 146, 40)
+    if (x >= 838 && x <= (838 + 146)) {
+      handleCommand("AUDIO_MUTE_TOGGLE");
+      return;
+    }
   }
   #endif
 }
 #endif
 
 // ==========================================
-// 11. SETUP & MAIN LOOP
+// 12. SETUP & MAIN LOOP
 // ==========================================
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("\n--- Starting Grandview Waterfall Waveshare 7B (1024x600) ESP32-S3 Controller ---");
+  Serial.println("\n--- Starting Grandview Waterfall Waveshare 7B (1024x600) + MAX98357A I2S Audio Controller ---");
 
   // Initialize Control Pins: Fountain & Gushers ON (HIGH), Fire Pit elements OFF (LOW) at startup
   for (int i = 0; i < 6; i++) {
     pinMode(FOUNTAIN_PINS[i], OUTPUT);
     digitalWrite(FOUNTAIN_PINS[i], (i >= 3) ? RELAY_ON : RELAY_OFF);
   }
+
+  // Initialize MAX98357A I2S Audio Synthesizer
+  #if ENABLE_I2S_AUDIO
+  initI2SAudio();
+  #endif
 
   // Initialize BLE Server (Nordic UART Service)
   BLEDevice::init("GrandviewWaterfall");
@@ -1162,6 +1555,10 @@ void setup() {
 
   #if ENABLE_DISPLAY
   initDisplayAndTouch();
+  #endif
+
+  #if ENABLE_I2S_AUDIO
+  playUiSound(SOUND_CHIME); // Boot startup chime
   #endif
 
   Serial.println("Initialization complete.");
