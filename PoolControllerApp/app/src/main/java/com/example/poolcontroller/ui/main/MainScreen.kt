@@ -71,15 +71,6 @@ val FOUNTAIN_PATTERNS = listOf(
     "Loop All Patterns"
 )
 
-// DF Music Player Track List
-val DF_MUSIC_TRACKS = listOf(
-    "Loop All Songs",
-    "Track 1",
-    "Track 2",
-    "Track 3",
-    "Track 4",
-    "Track 5"
-)
 
 @Composable
 fun Modifier.bounceClickable(
@@ -126,14 +117,10 @@ fun MainScreen(
     val showSong by viewModel.showSong.collectAsStateWithLifecycle()
     val showVolume by viewModel.showVolume.collectAsStateWithLifecycle()
     val showLoop by viewModel.showLoop.collectAsStateWithLifecycle()
-
     val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
-    val musicTrack by viewModel.musicTrack.collectAsStateWithLifecycle()
-    val isLoopAllSongs by viewModel.isLoopAllSongs.collectAsStateWithLifecycle()
 
     var showDeviceDropdown by remember { mutableStateOf(false) }
     var showSongDropdown by remember { mutableStateOf(false) }
-    var showMusicDropdown by remember { mutableStateOf(false) }
 
     // Bluetooth Permissions Setup
     val bluetoothPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -535,7 +522,7 @@ fun MainScreen(
                 isMusicPlaying = isMusicPlaying
             )
 
-            // DF Music SD Card Player Card (Prominently at the top)
+            // Quick Scene Presets & Master Controls Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = PoolCardBackground),
@@ -547,358 +534,153 @@ fun MainScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "DF Music SD Card Player",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextWhite
-                            )
-                            Text(
-                                text = "Play specific songs or loop all tracks from SD card",
-                                fontSize = 12.sp,
-                                color = TextMuted
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            BouncingMusicVisualizer(isActive = isMusicPlaying)
-                            SpinningVinylRecord(isPlaying = isMusicPlaying)
-                        }
-                    }
-
-                    // Music Selector Dropdown
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Column {
                         Text(
-                            text = "Select Track or Loop Mode",
-                            color = TextMuted,
-                            fontSize = 12.sp
+                            text = "Quick Scene Presets",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextWhite
                         )
-
-                        val selectedMusicName = if (isLoopAllSongs || musicTrack == 0) {
-                            "Loop All Songs"
-                        } else {
-                            "Track $musicTrack"
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .shadow(4.dp, RoundedCornerShape(16.dp))
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF0F172A), Color(0xFF1E293B))
-                                    )
-                                )
-                                .border(1.5.dp, Brush.horizontalGradient(listOf(PoolSecondary.copy(alpha = 0.5f), Color(0xFF1E293B))), RoundedCornerShape(16.dp))
-                                .bounceClickable { showMusicDropdown = true }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isMusicPlaying) StatusGreen else PoolSecondary)
-                                    )
-                                    Text(
-                                        text = selectedMusicName,
-                                        color = TextWhite,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                }
-
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Dropdown",
-                                    tint = TextWhite
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = showMusicDropdown,
-                                onDismissRequest = { showMusicDropdown = false },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .background(PoolCardBackground)
-                            ) {
-                                DF_MUSIC_TRACKS.forEachIndexed { index, trackName ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = trackName,
-                                                color = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) PoolPrimary else TextWhite,
-                                                fontWeight = if ((index == 0 && isLoopAllSongs) || (index > 0 && musicTrack == index && !isLoopAllSongs)) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        onClick = {
-                                            showMusicDropdown = false
-                                            if (index == 0) {
-                                                viewModel.loopAllSongs()
-                                            } else {
-                                                viewModel.playMusicTrack(index)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = "Instant 1-tap scenes for fountains, fire pit, and master power",
+                            fontSize = 12.sp,
+                            color = TextMuted
+                        )
                     }
 
-                    // Transport Control Buttons (Prev, Play/Pause, Stop, Next)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Prev Button - Pill Shape
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .shadow(4.dp, RoundedCornerShape(24.dp))
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
-                                )
-                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp))
-                                .bounceClickable { viewModel.prevMusicTrack() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.SkipPrev,
-                                    contentDescription = "Previous Track",
-                                    tint = PoolPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Prev", fontSize = 13.sp, color = TextWhite, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-
-                        // Play/Pause Floating Circle FAB Button
-                        if (isMusicPlaying) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .height(54.dp)
-                                    .shadow(10.dp, CircleShape, spotColor = PoolSecondary)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(listOf(PoolSecondary, WaterTeal))
-                                    )
-                                    .border(2.dp, Brush.linearGradient(listOf(Color.White, PoolSecondary)), CircleShape)
-                                    .bounceClickable { viewModel.pauseMusic() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Pause,
-                                        contentDescription = "Pause",
-                                        tint = Color(0xFF0A0F1D),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Pause", fontSize = 14.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.ExtraBold)
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .height(54.dp)
-                                    .shadow(10.dp, CircleShape, spotColor = PoolPrimary)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(listOf(PoolPrimary, WaterCyan))
-                                    )
-                                    .border(2.dp, Brush.linearGradient(listOf(Color.White, PoolPrimary)), CircleShape)
-                                    .bounceClickable {
-                                        if (isLoopAllSongs || musicTrack == 0) {
-                                            viewModel.loopAllSongs()
-                                        } else {
-                                            viewModel.playMusicTrack(musicTrack)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Play,
-                                        contentDescription = "Play",
-                                        tint = Color(0xFF0A0F1D),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Play", fontSize = 14.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.ExtraBold)
-                                }
-                            }
-                        }
-
-                        // Stop Button - Squircle Shape
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = StatusRed)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(StatusRed, FireRed))
-                                )
-                                .bounceClickable { viewModel.stopMusic() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Stop,
-                                    contentDescription = "Stop Track",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Stop", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        // Next Button - Pill Shape
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .shadow(4.dp, RoundedCornerShape(24.dp))
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
-                                )
-                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp))
-                                .bounceClickable { viewModel.nextMusicTrack() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Text("Next", fontSize = 13.sp, color = TextWhite, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    imageVector = AppIcons.SkipNext,
-                                    contentDescription = "Next Track",
-                                    tint = PoolPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Loop All Songs Quick Action Button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .shadow(if (isLoopAllSongs) 8.dp else 2.dp, RoundedCornerShape(24.dp), spotColor = PoolPrimary)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(
-                                if (isLoopAllSongs) Brush.horizontalGradient(listOf(PoolPrimary, PoolSecondary))
-                                else Brush.horizontalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E293B)))
-                            )
-                            .border(
-                                1.5.dp,
-                                if (isLoopAllSongs) Brush.horizontalGradient(listOf(Color.White, PoolPrimary))
-                                else Brush.horizontalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))),
-                                RoundedCornerShape(24.dp)
-                            )
-                            .bounceClickable { viewModel.loopAllSongs() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isLoopAllSongs) Color(0xFF0A0F1D).copy(alpha = 0.2f)
-                                        else PoolPrimary.copy(alpha = 0.15f)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Repeat,
-                                    contentDescription = "Loop All",
-                                    tint = if (isLoopAllSongs) Color(0xFF0A0F1D) else PoolPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = if (isLoopAllSongs) "Looping All Songs Active" else "Loop All Songs Continuous",
-                                fontSize = 13.sp,
-                                color = if (isLoopAllSongs) Color(0xFF0A0F1D) else TextWhite,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Volume Slider
+                    // 2x2 Scene Preset Grid
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("DFPlayer Volume", fontSize = 12.sp, color = TextMuted)
-                            Text("$showVolume / 30", fontSize = 12.sp, color = PoolPrimary, fontWeight = FontWeight.Bold)
+                            // All Fountains ON
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .shadow(4.dp, RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(Color(0xFF0F2B48), Color(0xFF1E3A8A)))
+                                    )
+                                    .border(1.dp, WaterCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .bounceClickable { viewModel.activateFountainsScene() }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.WaterDrop,
+                                        contentDescription = "Fountains",
+                                        tint = WaterCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Fountains ON", fontSize = 13.sp, color = TextWhite, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            // Fire Pit Scene
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .shadow(4.dp, RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(Color(0xFF451A03), Color(0xFF7C2D12)))
+                                    )
+                                    .border(1.dp, FireOrange.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .bounceClickable { viewModel.activateFireScene() }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Flame,
+                                        contentDescription = "Fire Pit",
+                                        tint = FireOrange,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Fire Pit Scene", fontSize = 13.sp, color = TextWhite, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
 
-                        Slider(
-                            value = showVolume.toFloat(),
-                            onValueChange = { viewModel.setVolume(it.toInt()) },
-                            valueRange = 0f..30f,
-                            steps = 29,
-                            colors = SliderDefaults.colors(
-                                thumbColor = PoolPrimary,
-                                activeTrackColor = PoolPrimary,
-                                inactiveTrackColor = Color(0xFF1E293B)
-                            )
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            // Full Paradise (All ON)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .shadow(6.dp, RoundedCornerShape(12.dp), spotColor = PoolPrimary)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(PoolPrimary, PoolAccent))
+                                    )
+                                    .border(1.5.dp, Brush.horizontalGradient(listOf(Color.White, PoolPrimary)), RoundedCornerShape(12.dp))
+                                    .bounceClickable { viewModel.activateAllOnScene() }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Sparkles,
+                                        contentDescription = "Full Paradise",
+                                        tint = Color(0xFF0A0F1D),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Full Paradise", fontSize = 13.sp, color = Color(0xFF0A0F1D), fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+
+                            // All Relays OFF
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .shadow(4.dp, RoundedCornerShape(12.dp), spotColor = StatusRed)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(Color(0xFF3B0712), Color(0xFF1E1B2E)))
+                                    )
+                                    .border(1.dp, StatusRed.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .bounceClickable { viewModel.activateAllOffScene() }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Stop,
+                                        contentDescription = "All Off",
+                                        tint = StatusRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("All Off", fontSize = 13.sp, color = StatusRed, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }

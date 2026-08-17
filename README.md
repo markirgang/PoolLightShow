@@ -1,16 +1,17 @@
 # Grandview Waterfall - Pool Fountain & Fire Controller
 
-A smart pool controller project consisting of **ESP32-S3 microcontroller firmware** with an integrated **Waveshare 7.0" Capacitive Touch IPS Display (800×480 RGB / ST7262 / GT911 / CH422G)** and a companion **Android Client App** connecting over **Bluetooth Low Energy (BLE 5.0)**.
+A smart pool controller project consisting of **ESP32-S3 microcontroller firmware** with an integrated **Waveshare 7.0" Capacitive Touch IPS Display (Version 7B: 1024×600 RGB / ST7262 / GT911 / CH422G)** and a companion **Android Client App** connecting over **Bluetooth Low Energy (BLE 5.0)**.
 
 ---
 
 ## 🌟 Key Features
 
-- **Waveshare ESP32-S3 7.0" Widescreen IPS Touch Dashboard (800×480)**:
-  - High-resolution (800×480) widescreen dashboard with dedicated control panes.
+- **Waveshare ESP32-S3 7.0" 7B High-Definition Touch Dashboard (1024×600)**:
+  - High-resolution (1024×600) widescreen dashboard with dedicated control panes.
   - Direct on-board control of all 6 relays with real-time color-coded toggle feedback and active status pills.
-  - Interactive musical lightshow pattern selection with Start/Stop controls and loop mode toggle.
-  - Full DFPlayer Mini SD audio transport controls with track info and visual volume level bar.
+  - Real-time animated micro-visualizers (dancing flames, cascading spillway waterfall, radiant light halo, spray fountain jet, and bubbling geysers).
+  - Interactive water lightshow choreography selection with Start/Stop controls and loop mode toggle.
+  - Quick Scene Presets (Fountains On, Fire Pit Scene, Full Paradise, All Relays Off).
   - Live BLE connection status badge and full synchronization between touchscreen, physical relays, and Android app.
 - **Bluetooth Low Energy (BLE 5.0) Nordic UART Service**:
   - High-efficiency wireless communication broadcasting as `"GrandviewWaterfall"`.
@@ -22,14 +23,11 @@ A smart pool controller project consisting of **ESP32-S3 microcontroller firmwar
   4. Fountain (Pin 15) — Default: ON at boot
   5. South Gusher (Pin 16) — Default: ON at boot
   6. North Gusher (Pin 6) — Default: ON at boot
-- **Pulsed-OFF Lightshow Patterns**:
+- **Water Lightshow Choreography Patterns**:
   - *Pattern 1*: Alternating Gushers (Energetic)
   - *Pattern 2*: Fountain Wave (Ambient)
   - *Pattern 3*: Syncopated Pulse (Vibrant)
   - *Pattern 4*: Loop All Patterns (30-second cycles)
-- **DF Music SD Card Player**:
-  - Standalone and pattern-integrated audio playback.
-  - Track selection (Track 1–5), Continuous Loop-All mode, Next/Prev transport, and Volume control (0–30).
 
 ---
 
@@ -37,7 +35,7 @@ A smart pool controller project consisting of **ESP32-S3 microcontroller firmwar
 
 ```
 ├── ESP32PoolController/
-│   └── ESP32PoolController.ino   # ESP32-S3 Firmware with BLE & Waveshare 7.0" Touch UI
+│   └── ESP32PoolController.ino   # ESP32-S3 Firmware with BLE & Waveshare 7B 1024x600 Touch UI
 ├── PoolControllerApp/            # Android Client App (Jetpack Compose & BLE)
 │   ├── app/
 │   └── ...

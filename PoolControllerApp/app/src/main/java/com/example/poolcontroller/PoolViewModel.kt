@@ -30,7 +30,7 @@ class PoolViewModel(context: Context) : ViewModel() {
     private val _isBluetoothEnabled = MutableStateFlow(false)
     val isBluetoothEnabled: StateFlow<Boolean> = _isBluetoothEnabled.asStateFlow()
 
-    // Musical Lightshow States
+    // Water Lightshow States
     private val _showActive = MutableStateFlow(false)
     val showActive: StateFlow<Boolean> = _showActive.asStateFlow()
 
@@ -43,7 +43,7 @@ class PoolViewModel(context: Context) : ViewModel() {
     private val _showLoop = MutableStateFlow(true)
     val showLoop: StateFlow<Boolean> = _showLoop.asStateFlow()
 
-    // Standalone Music Player States
+    // Compatibility state for UI visualizers
     private val _isMusicPlaying = MutableStateFlow(false)
     val isMusicPlaying: StateFlow<Boolean> = _isMusicPlaying.asStateFlow()
 
@@ -110,7 +110,6 @@ class PoolViewModel(context: Context) : ViewModel() {
         _showActive.value = true
         _showSong.value = songIndex
         _isMusicPlaying.value = true
-        _musicTrack.value = songIndex
         bluetoothManager.send("PLAY_SHOW:$songIndex")
     }
 
@@ -120,59 +119,41 @@ class PoolViewModel(context: Context) : ViewModel() {
         bluetoothManager.send("STOP_SHOW")
     }
 
-    fun setVolume(volume: Int) {
-        if (volume in 0..30) {
-            _showVolume.value = volume
-            bluetoothManager.send("SET_VOLUME:$volume")
-        }
-    }
-
     fun toggleShowLoop() {
         val newState = !_showLoop.value
         _showLoop.value = newState
         bluetoothManager.send("SET_LOOP:${if (newState) "1" else "0"}")
     }
 
-    // DF Music Player Direct Controls
-    fun playMusicTrack(track: Int) {
-        _isMusicPlaying.value = true
-        _musicTrack.value = track
-        _isLoopAllSongs.value = false
-        bluetoothManager.send("MUSIC_PLAY:$track")
+    // Quick Scene Presets & Master Actions
+    fun activateFountainsScene() {
+        if (_showActive.value) stopShow()
+        val current = _fountainStates.value.clone()
+        current[3] = true
+        current[4] = true
+        current[5] = true
+        _fountainStates.value = current
+        bluetoothManager.send("SCENE_FOUNTAINS_ON")
     }
 
-    fun loopAllSongs() {
-        _isMusicPlaying.value = true
-        _musicTrack.value = 0
-        _isLoopAllSongs.value = true
-        bluetoothManager.send("MUSIC_PLAY_ALL_LOOP")
+    fun activateFireScene() {
+        val current = _fountainStates.value.clone()
+        current[0] = true
+        current[1] = true
+        current[2] = true
+        _fountainStates.value = current
+        bluetoothManager.send("SCENE_FIRE_ON")
     }
 
-    fun pauseMusic() {
-        _isMusicPlaying.value = false
-        bluetoothManager.send("MUSIC_PAUSE")
+    fun activateAllOnScene() {
+        _fountainStates.value = BooleanArray(6) { true }
+        bluetoothManager.send("SCENE_ALL_ON")
     }
 
-    fun resumeMusic() {
-        _isMusicPlaying.value = true
-        bluetoothManager.send("MUSIC_RESUME")
-    }
-
-    fun stopMusic() {
-        _isMusicPlaying.value = false
-        bluetoothManager.send("MUSIC_STOP")
-    }
-
-    fun nextMusicTrack() {
-        _isMusicPlaying.value = true
-        if (_musicTrack.value > 0) _musicTrack.value += 1
-        bluetoothManager.send("MUSIC_NEXT")
-    }
-
-    fun prevMusicTrack() {
-        _isMusicPlaying.value = true
-        if (_musicTrack.value > 1) _musicTrack.value -= 1
-        bluetoothManager.send("MUSIC_PREV")
+    fun activateAllOffScene() {
+        if (_showActive.value) stopShow()
+        _fountainStates.value = BooleanArray(6) { false }
+        bluetoothManager.send("SCENE_ALL_OFF")
     }
 
     fun refreshStatus() {
@@ -216,16 +197,6 @@ class PoolViewModel(context: Context) : ViewModel() {
                             if (parts.size > 5) parts[5] == "1" else false
                         )
                         _fountainStates.value = fStates
-                    } else if (parts.size >= 5) {
-                        val fStates = booleanArrayOf(
-                            parts[0] == "1",
-                            parts[1] == "1",
-                            parts[2] == "1",
-                            parts[3] == "1",
-                            if (parts.size > 4) parts[4] == "1" else false,
-                            false
-                        )
-                        _fountainStates.value = fStates
                     }
                 }
                 msg.startsWith("F1_STATE:") -> {
@@ -251,9 +222,6 @@ class PoolViewModel(context: Context) : ViewModel() {
                 }
                 msg.startsWith("SHOW_SONG:") -> {
                     _showSong.value = msg.substring(10).toIntOrNull() ?: 1
-                }
-                msg.startsWith("SHOW_VOLUME:") -> {
-                    _showVolume.value = msg.substring(12).toIntOrNull() ?: 15
                 }
                 msg.startsWith("SHOW_LOOP:") -> {
                     _showLoop.value = msg.substring(10) == "1"

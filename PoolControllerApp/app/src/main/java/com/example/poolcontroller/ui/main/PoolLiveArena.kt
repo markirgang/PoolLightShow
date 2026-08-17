@@ -39,7 +39,7 @@ fun PoolLiveArena(
     fountainStates: BooleanArray,
     showActive: Boolean,
     activeShow: Int,
-    isMusicPlaying: Boolean,
+    isMusicPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val firePitOn = fountainStates.getOrElse(0) { false }

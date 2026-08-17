@@ -1,6 +1,6 @@
-# Waveshare ESP32-S3 7.0" Touch LCD Display - Hardware Setup & Wiring Guide
+# Waveshare ESP32-S3 7.0" Touch LCD Display (Version 7B) - Hardware Setup & Wiring Guide
 
-This guide details the hardware specifications, pinout mapping, wiring connections, and Arduino IDE configuration for the **Waveshare ESP32-S3 7.0" Capacitive Touch IPS Display (800×480 RGB / GT911 / CH422G)**.
+This guide details the hardware specifications, pinout mapping, wiring connections, and Arduino IDE configuration for the **Waveshare ESP32-S3 7.0" Capacitive Touch IPS Display (Version 7B: 1024×600 RGB / GT911 / CH422G)**.
 
 ---
 
@@ -10,21 +10,20 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
 | :--- | :--- |
 | **Microcontroller** | ESP32-S3-WROOM-1-N16R8 (Dual-Core LX7 @ 240 MHz) |
 | **Memory** | 16 MB Flash, 8 MB Octal (OPI) PSRAM |
-| **Display Panel** | 7.0-inch IPS LCD (800 × 480 pixels, 65K colors, 170° viewing angle) |
-| **Display Controller** | ST7262 (Parallel RGB interface) |
-| **Touch Controller** | GT911 Capacitive Touch (5-point multi-touch, I2C @ `0x5D` / `0x14`) |
-| **I/O Expander** | CH422G (I2C @ `0x24` / `0x38` - Backlight, Touch Reset, SD CS) |
+| **Display Panel** | 7.0-inch IPS LCD (**1024 × 600 pixels**, 65K colors, 170° viewing angle) |
+| **Display Controller** | ST7262 / ST7701 (Parallel RGB interface) |
+| **Touch Controller** | GT911 Capacitive Touch (5-point multi-touch, 1024×600, I2C @ `0x5D` / `0x14`) |
+| **I/O Expander** | CH422G (I2C @ `0x24` / `0x38` - LCD VDD, Backlight, Touch Reset, SD CS) |
 | **Wireless** | Wi-Fi (802.11 b/g/n) & Bluetooth 5.0 LE (BLE) |
-| **Storage / Audio** | MicroSD Card Slot, Onboard Audio / DFPlayer UART interface |
 | **Expansion Terminals** | RS485 (PH2.0), CAN (PH2.0), I2C (PH2.0), Sensor AD (PH2.0), TF/SPI Header |
-| **Power Input** | 5V via USB-C or PH2.0 3.7V Lithium Battery interface |
+| **Power Input** | 5V via USB-C (UART / USB) or PH2.0 3.7V Lithium Battery interface |
 
 ---
 
 ## 🔌 Pinout & Wiring Table
 
 ### 1. Internal Display & Touch Pins (Waveshare Onboard)
-*These pins are routed internally on the PCB for the 7.0" RGB panel and touch controller:*
+*These pins are routed internally on the PCB for the 7.0" 1024×600 RGB panel and touch controller:*
 
 - **RGB Data & Clock Bus**:
   - **Data Enable (DE)**: `GPIO 5`
@@ -38,11 +37,13 @@ This guide details the hardware specifications, pinout mapping, wiring connectio
   - **SDA**: `GPIO 8`
   - **SCL**: `GPIO 9`
   - **Touch INT / IRQ**: `GPIO 4`
-- **CH422G Extended I/O Control**:
+- **CH422G Extended I/O Control (Version 7B)**:
   - `EXIO1`: Touchscreen Reset (`TP_RST`)
-  - `EXIO2`: LCD Backlight Enable (`LCD_BL`)
+  - `EXIO2`: LCD Backlight Enable (`LCD_BL` / `DISP`)
   - `EXIO3`: LCD Reset (`LCD_RST`)
   - `EXIO4`: TF Card Chip Select (`SD_CS`)
+  - `EXIO5`: USB / CAN Mode Selection (`USB_SEL` / `CAN_SEL`)
+  - `EXIO6`: LCD VDD Power Enable (`LCD_VDD_EN` - Required for 7B panel power)
 
 ---
 
@@ -61,18 +62,6 @@ Relays use **Active-HIGH** logic (3.3V logic compatible) and connect to the exte
 | **GND** | Ground | Ground Terminal | `GND` | — |
 
 *Note: All GPIO pins are configurable via `#define` directives at the top of `ESP32PoolController.ino`.*
-
----
-
-### 3. DFPlayer Mini SD Music Player Wiring
-
-| DFPlayer Mini Pin | Connection | Waveshare Terminal / ESP32 Pin |
-| :--- | :--- | :--- |
-| **VCC** | Power | `5V` |
-| **GND** | Ground | `GND` |
-| **RX** | Data In (via 1kΩ resistor) | `GPIO 20` (CAN TX / UART Header) |
-| **TX** | Data Out | `GPIO 19` (CAN RX / UART Header) |
-| **SPK_1 / SPK_2** | Speaker Outputs | 4Ω–8Ω Speaker (up to 3W) |
 
 ---
 
@@ -106,7 +95,7 @@ Configure the following settings under the **Tools** menu in Arduino IDE:
 | **USB Mode** | `Hardware CDC and JTAG` |
 
 ### 4. Uploading Firmware
-1. Connect the Waveshare ESP32-S3 module via the **USB-C** port (labeled *UART* or *USB*).
+1. Connect the Waveshare ESP32-S3-Touch-LCD-7B via the **USB-C** port labeled **USB TO UART**.
 2. Select the correct **COM Port** under **Tools** $\rightarrow$ **Port**.
 3. If the board does not enter bootloader mode automatically:
    - Hold down the **BOOT** button.
@@ -121,6 +110,6 @@ Configure the following settings under the **Tools** menu in Arduino IDE:
 1. Ensure Bluetooth and Location services are enabled on your Android phone.
 2. Launch the **Pool Controller App**.
 3. Under the **Bluetooth LE / Controller Connection** card, tap **Select Controller (BLE / Classic)**.
-4. Tap **Tap to Scan BLE** to refresh discovered peripherals.
+4. Tap **Tap to Scan BLE** to discover peripherals.
 5. Select **GrandviewWaterfall** (`[BLE]`) to connect.
-6. Once connected, status synchronizes in real time across the physical relays, the 7.0" widescreen display, and your phone!
+6. Once connected, status synchronizes in real time across the physical relays, the 7.0" 1024×600 widescreen display, and your phone!
